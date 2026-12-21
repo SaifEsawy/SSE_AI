@@ -106,6 +106,13 @@ function showToast(msg) {
   toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1800);
 }
 
+// بحث السجل (مُعرّف قبل applyLocalization لتجنب ReferenceError)
+const searchInputEl = document.createElement("input");
+searchInputEl.type = "search";
+searchInputEl.className = "history-search";
+searchInputEl.placeholder = "ابحث في المحادثات...";
+historyListEl?.parentElement?.insertBefore(searchInputEl, historyListEl);
+
 // شريط أسلوب الرد
 const styleBarEl = document.createElement("div");
 styleBarEl.className = "style-bar";
@@ -481,13 +488,6 @@ function renderMarkdown(rawText) {
   closeList();
   return { html, codeBlocks };
 }
-
-// بحث السجل
-const searchInputEl = document.createElement("input");
-searchInputEl.type = "search";
-searchInputEl.className = "history-search";
-searchInputEl.placeholder = "ابحث في المحادثات...";
-historyListEl?.parentElement?.insertBefore(searchInputEl, historyListEl);
 
 function renderHistory() {
   if (!historyListEl) return;
