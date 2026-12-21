@@ -1,0 +1,8 @@
+Project: SSE AI
+GitHub Pages: https://saifesawy.github.io/SSE_AI/
+Worker Name: sse-ai-proxy
+Worker URL: https://sse-ai-proxy.saifesawy58.workers.dev
+Cloudflare Secret Name: GEMINI_API_KEY (Settings -> Secrets -> Production)
+Notes:
+- Keys starting with AIza... work with the standard Gemini endpoint in worker/worker.js.
+- Image generation and live search depend on project quota / billing (free tier may return limit: 0).
