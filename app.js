@@ -822,3 +822,188 @@ enhanceAssistantMessages = function patchedEnhance() {
   lastNode.appendChild(editBtn);
 };
 enhanceAssistantMessages();
+// --- حزمة التنقل (↑/↓)، السحب لمحادثة جديدة، التثبيت، التصدير النصي، والاختصارات ---
+const PIN_KEY = "sse_ai_pinned_chats_v1";
+let pinnedIds = new Set(JSON.parse(localStorage.getItem(PIN_KEY) || "[]"));
+
+// إشعار خفيف (Toast)
+const toastEl = document.createElement("div");
+toastEl.className = "toast-banner";
+document.body.appendChild(toastEl);
+let toastTimer = null;
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1800);
+}
+
+// استبدال زر النزول القديم بمجموعة (↑ / ↓)
+document.querySelector(".scroll-bottom-btn")?.remove();
+const navGroupEl = document.createElement("div");
+navGroupEl.className = "scroll-nav-group";
+navGroupEl.innerHTML = `
+  <button type="button" class="scroll-nav-btn hidden" id="scrollTopBtn" title="الأعلى (أول المحادثة)">↑</button>
+  <button type="button" class="scroll-nav-btn hidden" id="scrollDownBtn" title="الأسفل (آخر رسالة)">↓</button>
+`;
+document.querySelector(".chat-area")?.appendChild(navGroupEl);
+
+const scrollTopBtn = document.getElementById("scrollTopBtn");
+const scrollDownBtn = document.getElementById("scrollDownBtn");
+
+function syncScrollNav() {
+  if (!messagesEl) return;
+  const canScroll = messagesEl.scrollHeight - messagesEl.clientHeight > 120;
+  const nearTop = messagesEl.scrollTop < 120;
+  const nearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 140;
+
+  scrollTopBtn.classList.toggle("hidden", !canScroll || nearTop);
+  scrollDownBtn.classList.toggle("hidden", !canScroll || nearBottom);
+  if (nearBottom) scrollDownBtn.classList.remove("pulse");
+}
+
+messagesEl?.addEventListener("scroll", syncScrollNav);
+scrollTopBtn.onclick = () => messagesEl.scrollTo({ top: 0, behavior: "smooth" });
+scrollDownBtn.onclick = () => {
+  scrollDownBtn.classList.remove("pulse");
+  messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: "smooth" });
+};
+
+// السحب لفتح محادثة جديدة (Touch + Mouse wheel عند القمة)
+const pullIndicatorEl = document.createElement("div");
+pullIndicatorEl.className = "pull-new-chat-indicator";
+pullIndicatorEl.textContent = "اسحب لفتح محادثة جديدة";
+messagesEl?.prepend(pullIndicatorEl);
+
+let touchStartY = 0;
+let pullDistance = 0;
+const PULL_THRESHOLD = 95;
+
+messagesEl?.addEventListener("touchstart", (e) => {
+  if (messagesEl.scrollTop <= 2) {
+    touchStartY = e.touches[0].clientY;
+    pullDistance = 0;
+  } else {
+    touchStartY = 0;
+  }
+}, { passive: true });
+
+messagesEl?.addEventListener("touchmove", (e) => {
+  if (!touchStartY || messagesEl.scrollTop > 2) return;
+  pullDistance = Math.max(0, e.touches[0].clientY - touchStartY);
+  if (pullDistance > 16) {
+    pullIndicatorEl.classList.add("visible");
+    pullIndicatorEl.textContent = pullDistance >= PULL_THRESHOLD
+      ? "اترك الآن لفتح محادثة جديدة"
+      : "اسحب لفتح محادثة جديدة";
+  }
+}, { passive: true });
+
+const resetPull = () => {
+  if (pullDistance >= PULL_THRESHOLD && !isSending) {
+    createNewChat(true, false);
+    showToast("تم فتح محادثة جديدة");
+  }
+  touchStartY = 0;
+  pullDistance = 0;
+  pullIndicatorEl.classList.remove("visible");
+  pullIndicatorEl.textContent = "اسحب لفتح محادثة جديدة";
+};
+messagesEl?.addEventListener("touchend", resetPull);
+messagesEl?.addEventListener("touchcancel", resetPull);
+
+// تصدير المحادثة TXT في الهيدر
+const topbarActions = chatTitleEl?.closest(".topbar")?.querySelector(".topbar-actions");
+if (topbarActions && !document.getElementById("exportTxtBtn")) {
+  const txtBtn = document.createElement("button");
+  txtBtn.type = "button";
+  txtBtn.id = "exportTxtBtn";
+  txtBtn.className = "pdf-btn";
+  txtBtn.textContent = "TXT";
+  txtBtn.title = "حفظ المحادثة كملف نصي";
+  txtBtn.onclick = () => {
+    const chat = getActiveChat();
+    if (!chat) return;
+    const content = (chat.messages || [])
+      .filter((m) => m.type !== "pdf")
+      .map((m) => `${m.role === "assistant" ? "SSE AI" : "أنت"}:\n${cleanForPdf(m.text || "")}`)
+      .join("\n\n---\n\n");
+    const blob = new Blob([content || "لا توجد رسائل."], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${cleanForPdf(chat.title || "sse-ai-chat").replace(/[\\/:*?"<>|]+/g, "_")}.txt`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast("تم تنزيل ملف TXT");
+  };
+  topbarActions.prepend(txtBtn);
+}
+
+// ترتيب المثبتات أولاً + زر تثبيت في السجل
+const prevHistoryRender = renderHistory;
+renderHistory = function pinnedRenderHistory() {
+  const originalChats = chats;
+  chats = [...chats].sort((a, b) => (pinnedIds.has(b.id) ? 1 : 0) - (pinnedIds.has(a.id) ? 1 : 0));
+  prevHistoryRender();
+  chats = originalChats;
+
+  const visibleChats = [...originalChats]
+    .sort((a, b) => (pinnedIds.has(b.id) ? 1 : 0) - (pinnedIds.has(a.id) ? 1 : 0))
+    .filter((c) => c.id === activeChatId || c.messages?.length);
+
+  historyListEl.querySelectorAll(".history-row").forEach((row, i) => {
+    const chat = visibleChats[i];
+    if (!chat || row.querySelector(".pin-btn")) return;
+    const actions = row.querySelector(".history-actions");
+    if (!actions) return;
+    const pinBtn = document.createElement("button");
+    pinBtn.type = "button";
+    pinBtn.className = `pin-btn ${pinnedIds.has(chat.id) ? "pinned" : ""}`;
+    pinBtn.title = pinnedIds.has(chat.id) ? "إلغاء التثبيت" : "تثبيت المحادثة";
+    pinBtn.textContent = "📌";
+    pinBtn.onclick = (e) => {
+      e.stopPropagation();
+      if (pinnedIds.has(chat.id)) pinnedIds.delete(chat.id);
+      else pinnedIds.add(chat.id);
+      localStorage.setItem(PIN_KEY, JSON.stringify([...pinnedIds]));
+      renderHistory();
+      showToast(pinnedIds.has(chat.id) ? "تم تثبيت المحادثة" : "تم إلغاء التثبيت");
+    };
+    actions.prepend(pinBtn);
+  });
+};
+
+// تحديث التنقل ونبضة زر النزول بعد كل render
+const prevAllRender = render;
+render = function finalPackRender() {
+  const prevCount = messagesEl?.querySelectorAll(".msg").length || 0;
+  prevAllRender();
+  messagesEl?.prepend(pullIndicatorEl);
+  syncScrollNav();
+  const nextCount = messagesEl?.querySelectorAll(".msg").length || 0;
+  const nearBottom = messagesEl && (messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 140);
+  if (nextCount > prevCount && !nearBottom) {
+    scrollDownBtn.classList.add("pulse");
+  }
+};
+
+// اختصارات لوحة المفاتيح
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    if (sidebarEl.classList.contains("collapsed")) sidebarEl.classList.remove("collapsed");
+    searchInputEl?.focus();
+  } else if (e.altKey && e.key.toLowerCase() === "n") {
+    e.preventDefault();
+    createNewChat(true, false);
+    showToast("محادثة جديدة");
+  } else if (e.key === "Escape") {
+    attachMenuEl?.classList.add("hidden");
+    settingsModal?.classList.add("hidden");
+    closeMobileSidebar();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  }
+});
+
+render();
