@@ -5,6 +5,9 @@ const PROXY_URL_STORAGE = "sse_ai_proxy_url_v1";
 const STYLE_STORAGE = "sse_ai_response_style_v1";
 const DRAFT_KEY = "sse_ai_draft_v1";
 const PIN_KEY = "sse_ai_pinned_chats_v1";
+const UI_LANG_KEY = "sse_ai_ui_lang_v1";
+const THEME_KEY = "sse_ai_theme_v1";
+const VOICE_PERSONA_KEY = "sse_ai_voice_persona_v1";
 
 const DEFAULT_PROXY_URL = "https://sse-ai-proxy.saifesawy58.workers.dev";
 const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
@@ -18,6 +21,123 @@ let pendingAttachment = null;
 let isSending = false;
 let responseStyle = localStorage.getItem(STYLE_STORAGE) || "adaptive";
 let pinnedIds = new Set(JSON.parse(localStorage.getItem(PIN_KEY) || "[]"));
+let uiLang = localStorage.getItem(UI_LANG_KEY) || "ar";
+let uiTheme = localStorage.getItem(THEME_KEY) || "dark";
+let voicePersona = localStorage.getItem(VOICE_PERSONA_KEY) || "saif";
+let isLiveMode = false;
+let liveSpeaking = false;
+let lastDetectedSpeechLang = uiLang;
+
+const FULL_I18N = {
+  ar: {
+    dir: "rtl",
+    lang: "ar",
+    newChat: "✎ محادثة جديدة",
+    incognito: "محادثة مخفية (بدون حفظ)",
+    chatsLabel: "المحادثات",
+    settings: "⚙️ الإعدادات",
+    clearAll: "🗑️ مسح الكل",
+    searchPlaceholder: "ابحث في المحادثات...",
+    placeholder: "اسأل SSE AI...",
+    send: "↑",
+    exportPdf: "تصدير PDF",
+    exportTxt: "TXT",
+    darkLabel: "🌙 دارك",
+    langBtn: "EN",
+    ready: "جاهز تلقائياً",
+    sending: "جاري الإرسال...",
+    hiddenBadge: "مخفي",
+    copy: "نسخ",
+    copied: "تم النسخ",
+    listen: "🔊 استماع",
+    stopListen: "⏹️ إيقاف",
+    pdfOne: "📄 PDF",
+    regen: "🔄 إعادة توليد",
+    editLast: "✏️ تعديل وإعادة إرسال",
+    removeAttach: "إزالة",
+    clearDraft: "مسح المسودة",
+    wordsChars: (w, c) => `${w} كلمة • ${c} حرف`,
+    attachPhoto: "🖼️ رفع صورة",
+    attachCamera: "📷 تصوير بالكاميرا",
+    attachDoc: "📄 رفع ملف",
+    modalTitle: "إعدادات SSE AI",
+    proxyLabel: "رابط البروكسي السري (للدخول المباشر للجميع بدون مفتاح)",
+    apiKeyLabel: "مفتاح Gemini API (للتجربة المحلية فقط)",
+    resetCache: "إعادة فحص الموديل",
+    saveSettings: "حفظ الإعدادات",
+    welcomeDesc: "اختر الأسلوب بالأعلى، اضغط + لإرفاق صورة/كاميرا/ملف، أو صدّر المحادثة PDF.",
+    liveStart: "🔴 لايف",
+    liveStop: "⏹️ إيقاف اللايف",
+    liveStatus: (persona, langCode) =>
+      `وضع مباشر نشط • الصوت: ${persona === "aisha" ? "Aisha" : "Saif"} (${langCode === "en" ? "EN" : "AR"})`,
+    stopBtn: "إيقاف",
+    newChatToast: "تم فتح محادثة جديدة",
+    pinnedToast: "تم تثبيت المحادثة",
+    unpinnedToast: "تم إلغاء التثبيت",
+    txtToast: "تم تنزيل ملف TXT",
+    thinking: "جاري التفكير...",
+    noReply: "لم أتمكن من استخراج رد.",
+    defaultAttachPrompt: "اشرح المرفق ده.",
+    pdfCardTitle: "محادثة SSE AI.pdf",
+    openPdf: "فتح PDF",
+    downloadPdf: "تحميل PDF"
+  },
+  en: {
+    dir: "ltr",
+    lang: "en",
+    newChat: "✎ New chat",
+    incognito: "Incognito (no save)",
+    chatsLabel: "Chats",
+    settings: "⚙️ Settings",
+    clearAll: "🗑️ Clear all",
+    searchPlaceholder: "Search chats...",
+    placeholder: "Ask SSE AI...",
+    send: "↑",
+    exportPdf: "Export PDF",
+    exportTxt: "TXT",
+    darkLabel: "🌙 Dark",
+    langBtn: "عربي",
+    ready: "Ready",
+    sending: "Sending...",
+    hiddenBadge: "Incognito",
+    copy: "Copy",
+    copied: "Copied",
+    listen: "🔊 Listen",
+    stopListen: "⏹️ Stop",
+    pdfOne: "📄 PDF",
+    regen: "🔄 Regenerate",
+    editLast: "✏️ Edit & resend",
+    removeAttach: "Remove",
+    clearDraft: "Clear draft",
+    wordsChars: (w, c) => `${w} words • ${c} chars`,
+    attachPhoto: "🖼️ Upload photo",
+    attachCamera: "📷 Camera",
+    attachDoc: "📄 Upload file",
+    modalTitle: "SSE AI Settings",
+    proxyLabel: "Proxy URL (direct access without API key)",
+    apiKeyLabel: "Gemini API Key (local testing only)",
+    resetCache: "Reset model cache",
+    saveSettings: "Save settings",
+    welcomeDesc: "Pick a style above, tap + to attach photos/files, or export as PDF.",
+    liveStart: "🔴 Live",
+    liveStop: "⏹️ Stop Live",
+    liveStatus: (persona, langCode) =>
+      `Live active • Voice: ${persona === "aisha" ? "Aisha" : "Saif"} (${langCode === "ar" ? "AR" : "EN"})`,
+    stopBtn: "Stop",
+    newChatToast: "New chat opened",
+    pinnedToast: "Chat pinned",
+    unpinnedToast: "Chat unpinned",
+    txtToast: "TXT downloaded",
+    thinking: "Thinking...",
+    noReply: "Could not extract a reply.",
+    defaultAttachPrompt: "Explain this attachment.",
+    pdfCardTitle: "SSE AI Chat.pdf",
+    openPdf: "Open PDF",
+    downloadPdf: "Download PDF"
+  }
+};
+
+const tNow = () => FULL_I18N[uiLang] || FULL_I18N.ar;
 
 const sidebarEl = document.getElementById("sidebar");
 const backdropEl = document.getElementById("sidebarBackdrop");
@@ -48,8 +168,6 @@ const apiKeyInput = document.getElementById("apiKeyInput");
 const resetModelCacheBtn = document.getElementById("resetModelCacheBtn");
 const saveSettingsBtn = document.getElementById("saveSettingsBtn");
 
-newChatBtn.textContent = "✎ محادثة جديدة";
-
 // Toast
 const toastEl = document.createElement("div");
 toastEl.className = "toast-banner";
@@ -66,17 +184,17 @@ function showToast(msg) {
 const styleBarEl = document.createElement("div");
 styleBarEl.className = "style-bar";
 const STYLES = [
-  { id: "adaptive", label: "متكيف" },
-  { id: "short", label: "مختصر" },
-  { id: "detailed", label: "مفصل" },
-  { id: "deep", label: "شرح عميق" }
+  { id: "adaptive", ar: "متكيف", en: "Adaptive" },
+  { id: "short", ar: "مختصر", en: "Short" },
+  { id: "detailed", ar: "مفصل", en: "Detailed" },
+  { id: "deep", ar: "شرح عميق", en: "Deep" }
 ];
 STYLES.forEach((s) => {
   const b = document.createElement("button");
   b.type = "button";
   b.className = "style-chip";
   b.dataset.style = s.id;
-  b.textContent = s.label;
+  b.textContent = s[uiLang] || s.ar;
   b.onclick = () => {
     responseStyle = s.id;
     localStorage.setItem(STYLE_STORAGE, responseStyle);
@@ -88,23 +206,42 @@ messagesEl?.parentElement?.insertBefore(styleBarEl, messagesEl);
 
 function syncStyleButtons() {
   styleBarEl.querySelectorAll(".style-chip").forEach((btn) => {
+    const def = STYLES.find((x) => x.id === btn.dataset.style);
+    if (def) btn.textContent = def[uiLang] || def.ar;
     btn.classList.toggle("active", btn.dataset.style === responseStyle);
   });
 }
 
-// أزرار الهيدر (TXT + PDF)
-const topbarActions = chatTitleEl?.closest(".topbar")?.querySelector(".topbar-actions");
+// أزرار الهيدر
+const topbarActionsEl = chatTitleEl?.closest(".topbar")?.querySelector(".topbar-actions");
+const controlsWrap = document.createElement("div");
+controlsWrap.className = "topbar-controls";
+
+const langBtn = document.createElement("button");
+langBtn.type = "button";
+langBtn.className = "ctrl-chip";
+
+const themeBtn = document.createElement("button");
+themeBtn.type = "button";
+
+const personaBtn = document.createElement("button");
+personaBtn.type = "button";
+personaBtn.className = "ctrl-chip";
+
+const liveBtn = document.createElement("button");
+liveBtn.type = "button";
+liveBtn.className = "ctrl-chip live-btn hidden";
+
 const exportPdfBtn = document.createElement("button");
 exportPdfBtn.type = "button";
 exportPdfBtn.className = "pdf-btn";
-exportPdfBtn.textContent = "تصدير PDF";
-topbarActions?.prepend(exportPdfBtn);
 
 const exportTxtBtn = document.createElement("button");
 exportTxtBtn.type = "button";
 exportTxtBtn.className = "pdf-btn";
-exportTxtBtn.textContent = "TXT";
-topbarActions?.prepend(exportTxtBtn);
+
+controlsWrap.append(langBtn, themeBtn, personaBtn, liveBtn, exportTxtBtn, exportPdfBtn);
+topbarActionsEl?.prepend(controlsWrap);
 
 // مدخلات المرفقات
 const photoInput = document.createElement("input");
@@ -126,14 +263,14 @@ document.body.append(photoInput, cameraInput, docInput);
 
 // قائمة (+)
 attachBtn.textContent = "+";
-attachBtn.title = "إضافة مرفق";
+attachBtn.title = "Attach";
 
 const attachMenuEl = document.createElement("div");
 attachMenuEl.className = "attach-popover hidden";
 attachMenuEl.innerHTML = `
-  <button type="button" class="attach-item" data-pick="photo">🖼️ رفع صورة</button>
-  <button type="button" class="attach-item" data-pick="camera">📷 تصوير بالكاميرا</button>
-  <button type="button" class="attach-item" data-pick="doc">📄 رفع ملف</button>
+  <button type="button" class="attach-item" data-pick="photo"></button>
+  <button type="button" class="attach-item" data-pick="camera"></button>
+  <button type="button" class="attach-item" data-pick="doc"></button>
 `;
 composerWrapEl?.appendChild(attachMenuEl);
 
@@ -159,7 +296,7 @@ attachMenuEl.querySelectorAll(".attach-item").forEach((btn) => {
 function handlePickedFile(file) {
   if (!file) return;
   if (file.size > MAX_MEDIA_BYTES) {
-    alert("الملف أكبر من 50MB؛ قسّمه أو فرّغ صفحاته أولاً.");
+    alert(uiLang === "en" ? "File exceeds 50MB; split it first." : "الملف أكبر من 50MB؛ قسّمه أو فرّغ صفحاته أولاً.");
     return;
   }
   const reader = new FileReader();
@@ -173,6 +310,7 @@ function handlePickedFile(file) {
       base64: dataUrl.split(",")[1] || ""
     };
     renderAttachmentPreview();
+    syncComposerSubmitMode();
   };
   reader.readAsDataURL(file);
 }
@@ -209,7 +347,7 @@ function buildPdfElement(titleText, msgs) {
   const rows = (msgs || [])
     .filter((m) => m.type !== "pdf")
     .map((m) => {
-      const roleLabel = m.role === "assistant" ? "SSE AI" : "أنت";
+      const roleLabel = m.role === "assistant" ? "SSE AI" : (uiLang === "en" ? "You" : "أنت");
       const body = escapeHtml(cleanForPdf(m.text || "")).replace(/\n/g, "<br>");
       return `
         <div style="margin-bottom:12px;padding:12px;border:1px solid #d4d4d8;border-radius:10px;page-break-inside:avoid;">
@@ -221,14 +359,14 @@ function buildPdfElement(titleText, msgs) {
     .join("");
 
   const container = document.createElement("div");
-  container.dir = "rtl";
+  container.dir = tNow().dir;
   container.style.cssText = "font-family:Tahoma,Arial,sans-serif;padding:22px;color:#111827;background:#ffffff;";
   container.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #2563eb;padding-bottom:8px;margin-bottom:16px;">
       <h2 style="margin:0;font-size:19px;color:#0f172a;">${safeTitle}</h2>
       <span style="font-size:12px;color:#64748b;">SSE AI</span>
     </div>
-    ${rows || "<p>لا توجد رسائل.</p>"}
+    ${rows || "<p>-</p>"}
   `;
   return container;
 }
@@ -236,7 +374,7 @@ function buildPdfElement(titleText, msgs) {
 function getPdfBlobUrl(titleText, msgs) {
   const container = buildPdfElement(titleText, msgs);
   const html = `
-    <html dir="rtl" lang="ar">
+    <html dir="${tNow().dir}" lang="${tNow().lang}">
       <head>
         <meta charset="utf-8" />
         <title>${escapeHtml(cleanForPdf(titleText || "SSE AI PDF"))}</title>
@@ -274,46 +412,25 @@ function downloadPdfFile(titleText, msgs) {
 function openPdfPreview(titleText, msgs) {
   const url = getPdfBlobUrl(titleText, msgs);
   const win = window.open(url, "_blank");
-  if (!win) alert("اسمح بفتح النوافذ المنبثقة لفتح معاينة PDF.");
+  if (!win) alert(uiLang === "en" ? "Allow pop-ups to preview PDF." : "اسمح بفتح النوافذ المنبثقة لفتح معاينة PDF.");
 }
 
 function appendPdfCardToChat(chat, titleText) {
   if (!chat) return;
   const snapshot = chat.messages.filter((m) => m.type !== "pdf").map((m) => ({ role: m.role, text: m.text || "" }));
-  chat.messages.push({ type: "pdf", role: "assistant", title: `${cleanForPdf(titleText || "محادثة SSE AI")}.pdf`, snapshot });
-}
-
-exportPdfBtn.onclick = () => {
-  const chat = getActiveChat();
-  if (!chat) return;
-  appendPdfCardToChat(chat, chat.title);
-  saveChats();
-  render();
-};
-
-exportTxtBtn.onclick = () => {
-  const chat = getActiveChat();
-  if (!chat) return;
-  const content = (chat.messages || [])
-    .filter((m) => m.type !== "pdf")
-    .map((m) => `${m.role === "assistant" ? "SSE AI" : "أنت"}:\n${cleanForPdf(m.text || "")}`)
-    .join("\n\n---\n\n");
-  const blob = new Blob([content || "لا توجد رسائل."], { type: "text/plain;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${cleanForPdf(chat.title || "sse-ai-chat").replace(/[\\/:*?"<>|]+/g, "_")}.txt`;
+  chat.messages.push({ type: "pdf", role: "assistant", title: `${cleanForPdf(titleText \vert{}\vert{} "SSE AI")}.pdf`, snapshot }); }  exportPdfBtn.onclick = () => { const chat = getActiveChat(); if (!chat) return; appendPdfCardToChat(chat, chat.title); saveChats(); render(); };  exportTxtBtn.onclick = () => { const chat = getActiveChat(); if (!chat) return; const content = (chat.messages \vert{}\vert{} []) .filter((m) => m.type !== "pdf") .map((m) => `${m.role === "assistant" ? "SSE AI" : (uiLang === "en" ? "You" : "أنت")}:\n${cleanForPdf(m.text \vert{}\vert{} "")}`) .join("\n\n---\n\n"); const blob = new Blob([content \vert{}\vert{} "-"], { type: "text/plain;charset=utf-8" }); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = `${cleanForPdf(chat.title || "sse-ai-chat").replace(/[\\/:*?"<>|]+/g, "_")}.txt`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast("تم تنزيل ملف TXT");
+  showToast(tNow().txtToast);
 };
 
 function getProxyUrl() { return (localStorage.getItem(PROXY_URL_STORAGE) || DEFAULT_PROXY_URL || "").trim(); }
 function updateStatus() {
+  const t = tNow();
   modeBadgeEl.classList.toggle("hidden", !isIncognito);
   incognitoBtn.classList.toggle("active", isIncognito);
   syncStyleButtons();
-  connStatusEl.textContent = isSending ? "جاري الإرسال..." : getProxyUrl() ? "جاهز تلقائياً" : "يحتاج إعداد";
+  connStatusEl.textContent = isSending ? t.sending : getProxyUrl() ? t.ready : (uiLang === "en" ? "Setup needed" : "يحتاج إعداد");
 }
 function setComposerBusy(busy) {
   isSending = busy;
@@ -321,6 +438,7 @@ function setComposerBusy(busy) {
   promptInput.disabled = busy;
   attachBtn.disabled = busy;
   updateStatus();
+  syncComposerSubmitMode();
 }
 function saveChats() {
   if (isIncognito) return;
@@ -328,12 +446,12 @@ function saveChats() {
 }
 function closeMobileSidebar() { sidebarEl.classList.remove("open"); backdropEl.classList.remove("open"); }
 function getActiveChat() {
-  if (isIncognito) return incognitoChat || (incognitoChat = { id: "incognito", title: "محادثة مخفية", messages: [] });
+  if (isIncognito) return incognitoChat || (incognitoChat = { id: "incognito", title: uiLang === "en" ? "Incognito" : "محادثة مخفية", messages: [] });
   return chats.find((c) => c.id === activeChatId) || null;
 }
 function createNewChat(forceNormal = true, shouldSave = false) {
   if (forceNormal) isIncognito = false;
-  const chat = { id: Date.now().toString(), title: "محادثة جديدة", messages: [] };
+  const chat = { id: Date.now().toString(), title: uiLang === "en" ? "New chat" : "محادثة جديدة", messages: [] };
   chats.unshift(chat);
   activeChatId = chat.id;
   if (shouldSave) saveChats();
@@ -362,7 +480,7 @@ function renderMarkdown(rawText) {
     if (cm) {
       closeList();
       const blk = codeBlocks[Number(cm[1])];
-      html += `<div class="code-block"><div class="code-header"><span>${escapeHtml(blk.lang)}</span><button type="button" class="copy-code-btn" data-idx="${cm[1]}">نسخ</button></div><pre><code>${escapeHtml(blk.code)}</code></pre></div>`;
+      html += `<div class="code-block"><div class="code-header"><span>${escapeHtml(blk.lang)}</span><button type="button" class="copy-code-btn" data-idx="${cm[1]}">${tNow().copy}</button></div><pre><code>${escapeHtml(blk.code)}</code></pre></div>`;
       continue;
     }
     if (!trimmed) { closeList(); continue; }
@@ -379,7 +497,6 @@ function renderMarkdown(rawText) {
 const searchInputEl = document.createElement("input");
 searchInputEl.type = "search";
 searchInputEl.className = "history-search";
-searchInputEl.placeholder = "ابحث في المحادثات...";
 historyListEl?.parentElement?.insertBefore(searchInputEl, historyListEl);
 
 function renderHistory() {
@@ -410,7 +527,7 @@ function renderHistory() {
       if (pinnedIds.has(chat.id)) pinnedIds.delete(chat.id); else pinnedIds.add(chat.id);
       localStorage.setItem(PIN_KEY, JSON.stringify([...pinnedIds]));
       renderHistory();
-      showToast(pinnedIds.has(chat.id) ? "تم تثبيت المحادثة" : "تم إلغاء التثبيت");
+      showToast(pinnedIds.has(chat.id) ? tNow().pinnedToast : tNow().unpinnedToast);
     };
 
     const delBtn = document.createElement("button");
@@ -431,10 +548,11 @@ function renderHistory() {
 searchInputEl.addEventListener("input", renderHistory);
 
 function renderWelcome() {
+  const t = tNow();
   const card = document.createElement("div");
   card.className = "welcome-card";
-  card.innerHTML = `<h2>SSE AI</h2><p style="color:var(--muted)">اختر الأسلوب بالأعلى، اضغط + لإرفاق صورة/كاميرا/ملف، أو صدّر المحادثة PDF.</p>
-    <div class="chips"><button type="button" class="chip" data-q="من هو كريستيانو رونالدو">كريستيانو رونالدو</button><button type="button" class="chip" data-q="من هو مروان سري">مروان سري</button></div>`;
+  card.innerHTML = `<h2>SSE AI</h2><p>${t.welcomeDesc}</p>
+    <div class="chips"><button type="button" class="chip" data-q="${uiLang === "en" ? "Who is Cristiano Ronaldo" : "من هو كريستيانو رونالدو"}">${uiLang === "en" ? "Cristiano Ronaldo" : "كريستيانو رونالدو"}</button><button type="button" class="chip" data-q="${uiLang === "en" ? "Who is Marwan Serry" : "من هو مروان سري"}">${uiLang === "en" ? "Marwan Serry" : "مروان سري"}</button></div>`;
   card.querySelectorAll(".chip").forEach((chip) => {
     chip.onclick = () => { if (!isSending) { promptInput.value = chip.dataset.q; chatForm.requestSubmit(); } };
   });
@@ -444,13 +562,12 @@ function renderWelcome() {
 // سحب لفتح محادثة جديدة + أزرار ↑ / ↓
 const pullIndicatorEl = document.createElement("div");
 pullIndicatorEl.className = "pull-new-chat-indicator";
-pullIndicatorEl.textContent = "اسحب لفتح محادثة جديدة";
 
 const navGroupEl = document.createElement("div");
 navGroupEl.className = "scroll-nav-group";
 navGroupEl.innerHTML = `
-  <button type="button" class="scroll-nav-btn hidden" id="scrollTopBtn" title="الأعلى">↑</button>
-  <button type="button" class="scroll-nav-btn hidden" id="scrollDownBtn" title="الأسفل">↓</button>
+  <button type="button" class="scroll-nav-btn hidden" id="scrollTopBtn" title="Top">↑</button>
+  <button type="button" class="scroll-nav-btn hidden" id="scrollDownBtn" title="Bottom">↓</button>
 `;
 document.querySelector(".chat-area")?.appendChild(navGroupEl);
 const scrollTopBtn = document.getElementById("scrollTopBtn");
@@ -476,26 +593,68 @@ messagesEl?.addEventListener("touchmove", (e) => {
   pullDistance = Math.max(0, e.touches[0].clientY - touchStartY);
   if (pullDistance > 16) {
     pullIndicatorEl.classList.add("visible");
-    pullIndicatorEl.textContent = pullDistance >= 95 ? "اترك الآن لفتح محادثة جديدة" : "اسحب لفتح محادثة جديدة";
+    pullIndicatorEl.textContent = pullDistance >= 95
+      ? (uiLang === "en" ? "Release for new chat" : "اترك الآن لفتح محادثة جديدة")
+      : (uiLang === "en" ? "Pull for new chat" : "اسحب لفتح محادثة جديدة");
   }
 }, { passive: true });
 const resetPull = () => {
-  if (pullDistance >= 95 && !isSending) { createNewChat(true, false); showToast("تم فتح محادثة جديدة"); }
+  if (pullDistance >= 95 && !isSending) { createNewChat(true, false); showToast(tNow().newChatToast); }
   touchStartY = 0; pullDistance = 0; pullIndicatorEl.classList.remove("visible");
 };
 messagesEl?.addEventListener("touchend", resetPull);
 messagesEl?.addEventListener("touchcancel", resetPull);
 
-function speakArabicText(text, btn) {
-  if (!("speechSynthesis" in window)) return alert("المتصفح لا يدعم القراءة الصوتية.");
-  if (window.speechSynthesis.speaking) { window.speechSynthesis.cancel(); if (btn) btn.textContent = "🔊 استماع"; return; }
+function detectSpokenLanguage(text, fallback) {
+  const arCount = (String(text || "").match(/[\u0600-\u06FF]/g) || []).length;
+  const enCount = (String(text || "").match(/[A-Za-z]/g) || []).length;
+  if (arCount > enCount && arCount > 0) return "ar";
+  if (enCount > arCount && enCount > 0) return "en";
+  return fallback;
+}
+
+function pickBrowserVoice(persona, langCode) {
+  const voices = window.speechSynthesis?.getVoices?.() || [];
+  const prefix = langCode === "en" ? "en" : "ar";
+  const langVoices = voices.filter((v) => (v.lang || "").toLowerCase().startsWith(prefix));
+  const pool = langVoices.length ? langVoices : voices;
+  const femaleHints = ["female", "woman", "zira", "samantha", "victoria", "salma", "hoda", "aria", "jenny"];
+  const maleHints = ["male", "man", "david", "daniel", "mark", "tarik", "hamed", "guy"];
+  const hints = persona === "aisha" ? femaleHints : maleHints;
+  return pool.find((v) => hints.some((h) => (v.name || "").toLowerCase().includes(h))) || pool[0] || null;
+}
+
+function speakWithPersona(text, langCode, onDone) {
+  if (!("speechSynthesis" in window)) return onDone?.();
+  window.speechSynthesis.cancel();
+  const clean = cleanForPdf(text || "");
+  if (!clean) return onDone?.();
+  const utter = new SpeechSynthesisUtterance(clean);
+  utter.lang = langCode === "en" ? "en-US" : "ar-EG";
+  const chosen = pickBrowserVoice(voicePersona, langCode);
+  if (chosen) utter.voice = chosen;
+  utter.rate = voicePersona === "aisha" ? 1.03 : 0.98;
+  utter.pitch = voicePersona === "aisha" ? 1.16 : 0.9;
+  liveSpeaking = true;
+  utter.onend = () => { liveSpeaking = false; onDone?.(); };
+  utter.onerror = () => { liveSpeaking = false; onDone?.(); };
+  window.speechSynthesis.speak(utter);
+}
+
+function speakText(text, btn) {
+  const t = tNow();
+  if (!("speechSynthesis" in window)) return alert(uiLang === "en" ? "Speech synthesis not supported." : "المتصفح لا يدعم القراءة الصوتية.");
+  if (window.speechSynthesis.speaking) { window.speechSynthesis.cancel(); if (btn) btn.textContent = t.listen; return; }
   const clean = cleanForPdf(text || "");
   if (!clean) return;
+  const langCode = detectSpokenLanguage(clean, uiLang);
   const utter = new SpeechSynthesisUtterance(clean);
-  utter.lang = "ar-EG";
-  utter.onend = () => { if (btn) btn.textContent = "🔊 استماع"; };
-  utter.onerror = () => { if (btn) btn.textContent = "🔊 استماع"; };
-  if (btn) btn.textContent = "⏹️ إيقاف";
+  utter.lang = langCode === "en" ? "en-US" : "ar-EG";
+  const chosen = pickBrowserVoice(voicePersona, langCode);
+  if (chosen) utter.voice = chosen;
+  utter.onend = () => { if (btn) btn.textContent = t.listen; };
+  utter.onerror = () => { if (btn) btn.textContent = t.listen; };
+  if (btn) btn.textContent = t.stopListen;
   window.speechSynthesis.speak(utter);
 }
 
@@ -505,20 +664,21 @@ async function regenerateLastAssistantReply() {
   if (!chat || !chat.messages.length) return;
   const lastIdx = chat.messages.length - 1;
   if (chat.messages[lastIdx].role !== "assistant" || chat.messages[lastIdx].type === "pdf") return;
-  chat.messages[lastIdx].text = "جاري التفكير...";
+  chat.messages[lastIdx].text = tNow().thinking;
   setComposerBusy(true); render();
   try { chat.messages[lastIdx].text = await askGemini(chat.messages.slice(0, lastIdx)); }
-  catch (err) { chat.messages[lastIdx].text = `تعذر الاتصال (${err.message}).`; }
+  catch (err) { chat.messages[lastIdx].text = `(${err.message})`; }
   finally { setComposerBusy(false); }
   saveChats(); render();
 }
 
 function renderMessages() {
+  const t = tNow();
   const chat = getActiveChat();
   messagesEl.innerHTML = "";
   messagesEl.prepend(pullIndicatorEl);
   if (!chat) return;
-  chatTitleEl.textContent = isIncognito ? "محادثة مخفية" : chat.title;
+  chatTitleEl.textContent = isIncognito ? t.hiddenBadge : chat.title;
   if (!chat.messages.length) return renderWelcome();
 
   let lastUserIdx = -1;
@@ -535,11 +695,11 @@ function renderMessages() {
       div.innerHTML = `
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
           <span style="font-size:22px;">📕</span>
-          <div style="font-weight:700;font-size:14px;">${escapeHtml(m.title || "محادثة SSE AI.pdf")}</div>
+          <div style="font-weight:700;font-size:14px;">${escapeHtml(m.title || t.pdfCardTitle)}</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="copy-code-btn pdf-open-btn">فتح PDF</button>
-          <button type="button" class="copy-code-btn pdf-dl-btn">تحميل PDF</button>
+          <button type="button" class="copy-code-btn pdf-open-btn">${t.openPdf}</button>
+          <button type="button" class="copy-code-btn pdf-dl-btn">${t.downloadPdf}</button>
         </div>
       `;
       const snap = m.snapshot || chat.messages;
@@ -550,7 +710,7 @@ function renderMessages() {
     }
 
     if (m.role === "assistant") {
-      if (m.text === "جاري التفكير...") {
+      if (m.text === FULL_I18N.ar.thinking || m.text === FULL_I18N.en.thinking) {
         div.innerHTML = `<div class="typing-dots"><span></span><span></span><span></span></div>`;
         messagesEl.appendChild(div);
         return;
@@ -562,29 +722,40 @@ function renderMessages() {
       actions.className = "msg-actions";
 
       const copyAll = document.createElement("button");
-      copyAll.type = "button"; copyAll.className = "msg-action-btn"; copyAll.textContent = "نسخ";
-      copyAll.onclick = async () => { try { await navigator.clipboard.writeText(m.text || ""); copyAll.textContent = "تم النسخ"; setTimeout(() => (copyAll.textContent = "نسخ"), 1400); } catch {} };
+      copyAll.type = "button"; copyAll.className = "msg-action-btn"; copyAll.textContent = t.copy;
+      copyAll.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(m.text || "");
+          copyAll.textContent = t.copied;
+          setTimeout(() => (copyAll.textContent = tNow().copy), 1400);
+        } catch {}
+      };
 
       const speakBtn = document.createElement("button");
-      speakBtn.type = "button"; speakBtn.className = "msg-action-btn"; speakBtn.textContent = "🔊 استماع";
-      speakBtn.onclick = () => speakArabicText(m.text, speakBtn);
+      speakBtn.type = "button"; speakBtn.className = "msg-action-btn"; speakBtn.textContent = t.listen;
+      speakBtn.onclick = () => speakText(m.text, speakBtn);
 
       const pdfOneBtn = document.createElement("button");
-      pdfOneBtn.type = "button"; pdfOneBtn.className = "msg-action-btn"; pdfOneBtn.textContent = "📄 PDF";
-      pdfOneBtn.onclick = () => downloadPdfFile(chat.title || "رد SSE AI", [{ role: "assistant", text: m.text }]);
+      pdfOneBtn.type = "button"; pdfOneBtn.className = "msg-action-btn"; pdfOneBtn.textContent = t.pdfOne;
+      pdfOneBtn.onclick = () => downloadPdfFile(chat.title || "SSE AI", [{ role: "assistant", text: m.text }]);
 
       actions.append(copyAll, speakBtn, pdfOneBtn);
 
       if (idx === chat.messages.length - 1) {
         const regenBtn = document.createElement("button");
-        regenBtn.type = "button"; regenBtn.className = "msg-action-btn"; regenBtn.textContent = "🔄 إعادة توليد";
+        regenBtn.type = "button"; regenBtn.className = "msg-action-btn"; regenBtn.textContent = t.regen;
         regenBtn.onclick = regenerateLastAssistantReply;
         actions.appendChild(regenBtn);
       }
       div.appendChild(actions);
 
       div.querySelectorAll(".copy-code-btn[data-idx]").forEach((btn) => {
-        btn.onclick = async () => { try { await navigator.clipboard.writeText(codeBlocks[Number(btn.dataset.idx)]?.code || ""); btn.textContent = "تم النسخ"; } catch {} };
+        btn.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(codeBlocks[Number(btn.dataset.idx)]?.code || "");
+            btn.textContent = tNow().copied;
+          } catch {}
+        };
       });
     } else {
       if (m.media?.dataUrl) {
@@ -597,21 +768,21 @@ function renderMessages() {
         else { const d = document.createElement("div"); d.textContent = `📎 ${m.media.name}`; wrap.appendChild(d); }
         div.appendChild(wrap);
       }
-      if (m.text) { const t = document.createElement("div"); t.textContent = m.text; div.appendChild(t); }
+      if (m.text) { const tEl = document.createElement("div"); tEl.textContent = m.text; div.appendChild(tEl); }
 
       if (idx === lastUserIdx) {
         const editBtn = document.createElement("button");
-        editBtn.type = "button"; editBtn.className = "msg-action-btn"; editBtn.style.marginTop = "8px"; editBtn.textContent = "✏️ تعديل وإعادة إرسال";
+        editBtn.type = "button"; editBtn.className = "msg-action-btn"; editBtn.style.marginTop = "8px"; editBtn.textContent = t.editLast;
         editBtn.onclick = async () => {
           if (isSending) return;
-          const nextText = prompt("عدّل الرسالة:", m.text || "");
+          const nextText = prompt(uiLang === "en" ? "Edit message:" : "عدّل الرسالة:", m.text || "");
           if (nextText === null || !nextText.trim()) return;
           m.text = nextText.trim();
           chat.messages = chat.messages.slice(0, idx + 1);
-          chat.messages.push({ role: "assistant", text: "جاري التفكير..." });
+          chat.messages.push({ role: "assistant", text: tNow().thinking });
           saveChats(); setComposerBusy(true); render();
           try { chat.messages[chat.messages.length - 1].text = await askGemini(chat.messages.slice(0, -1)); }
-          catch (err) { chat.messages[chat.messages.length - 1].text = `تعذر الاتصال (${err.message}).`; }
+          catch (err) { chat.messages[chat.messages.length - 1].text = `(${err.message})`; }
           finally { setComposerBusy(false); }
           saveChats(); render();
         };
@@ -626,309 +797,11 @@ function renderMessages() {
 function renderAttachmentPreview() {
   if (!pendingAttachment) return attachmentPreviewEl.classList.add("hidden");
   attachmentPreviewEl.classList.remove("hidden");
-  attachmentPreviewEl.innerHTML = `<div class="attachment-info"><span>📎 ${escapeHtml(pendingAttachment.name)}</span></div><button type="button" id="removeAttachBtn" class="remove-attach-btn">إزالة</button>`;
-  document.getElementById("removeAttachBtn").onclick = () => { pendingAttachment = null; renderAttachmentPreview(); };
+  attachmentPreviewEl.innerHTML = `<div class="attachment-info"><span>📎 ${escapeHtml(pendingAttachment.name)}</span></div><button type="button" id="removeAttachBtn" class="remove-attach-btn">${tNow().removeAttach}</button>`;
+  document.getElementById("removeAttachBtn").onclick = () => { pendingAttachment = null; renderAttachmentPreview(); syncComposerSubmitMode(); };
 }
 
-function render() {
-  const prevCount = messagesEl?.querySelectorAll(".msg").length || 0;
-  renderHistory();
-  renderMessages();
-  renderAttachmentPreview();
-  updateStatus();
-  syncScrollNav();
-  const nextCount = messagesEl?.querySelectorAll(".msg").length || 0;
-  const nearBottom = messagesEl && (messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 140);
-  if (nextCount > prevCount && !nearBottom) scrollDownBtn.classList.add("pulse");
-}
-
-function buildContents(chatMessages) {
-  return chatMessages.filter((m) => m.type !== "pdf").slice(-10).map((m) => {
-    const parts = [];
-    if (m.text) parts.push({ text: m.text });
-    const isOversizedPdf = m.media?.mimeType === "application/pdf" && (m.media?.size || 0) > INLINE_PDF_SAFE_BYTES;
-    if (m.media?.base64 && m.media?.mimeType && !isOversizedPdf) {
-      parts.push({ inlineData: { mimeType: m.media.mimeType, data: m.media.base64 } });
-    } else if (isOversizedPdf) {
-      parts.push({ text: `[تنبيه: الملف ${m.media.name} كبير جداً للإرسال المباشر؛ اطلب من المستخدم تقسيمه أو رفع عبر Files API.]` });
-    }
-    return { role: m.role === "assistant" ? "model" : "user", parts: parts.length ? parts : [{ text: "حلل المرفق." }] };
-  });
-}
-
-async function askGemini(chatMessages) {
-  const proxyUrl = getProxyUrl();
-  if (!proxyUrl) return "أضف رابط البروكسي من الإعدادات.";
-  const contents = buildContents(chatMessages);
-  contents.unshift({
-    role: "user",
-    parts: [{ text: "تنبيه نظام: إذا طلب المستخدم إنشاء PDF، لا تقل أبداً إنك لا تستطيع أو اطلب نسخه إلى Word؛ اكتب المحتوى منسقاً بوضوح وسيتولى التطبيق إنشاء ملف PDF مباشرة." }]
-  });
-  const res = await fetch(proxyUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents, responseStyle }) });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-  return data?.text || "لم أتمكن من استخراج رد.";
-}
-
-// فويس مستمر
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-let recognition = null, isRecording = false, voiceBaseText = "", voiceFinalText = "";
-if (SpeechRecognition) {
-  recognition = new SpeechRecognition();
-  recognition.lang = "ar-EG";
-  recognition.continuous = true;
-  recognition.interimResults = true;
-  recognition.onstart = () => { isRecording = true; voiceFinalText = ""; voiceBaseText = promptInput.value.trim(); voiceBtn.classList.add("recording"); voiceBtn.textContent = "⏹️"; };
-  recognition.onresult = (e) => {
-    let interim = "";
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      const t = e.results[i][0]?.transcript || "";
-      if (e.results[i].isFinal) voiceFinalText += `${t} `; else interim += t;
-    }
-    promptInput.value = `${voiceBaseText} ${voiceFinalText} ${interim}`.replace(/\s+/g, " ").trim();
-    promptInput.dispatchEvent(new Event("input"));
-  };
-  recognition.onerror = (e) => { if (e?.error === "no-speech" && isRecording) return; isRecording = false; voiceBtn.classList.remove("recording"); voiceBtn.textContent = "🎙️"; };
-  recognition.onend = () => { if (isRecording) { try { recognition.start(); } catch { isRecording = false; voiceBtn.classList.remove("recording"); voiceBtn.textContent = "🎙️"; } return; } voiceBtn.classList.remove("recording"); voiceBtn.textContent = "🎙️"; };
-}
-voiceBtn.onclick = () => {
-  if (!recognition) return alert("المتصفح لا يدعم الصوت.");
-  if (isRecording) { isRecording = false; recognition.stop(); voiceBtn.classList.remove("recording"); voiceBtn.textContent = "🎙️"; }
-  else { try { recognition.start(); } catch {} }
-};
-
-// أوامر سريعة + عدّاد + مسودة
-const quickPromptsEl = document.createElement("div");
-quickPromptsEl.className = "quick-prompts";
-[
-  { label: "لخّص", prefix: "لخّص الكلام ده في نقاط واضحة:\n" },
-  { label: "صحّح الكود", prefix: "راجع الكود ده وصحّح أي أخطاء مع الشرح:\n" },
-  { label: "حوّل لجدول", prefix: "رتّب المعلومات دي في جدول منظم:\n" },
-  { label: "اشرح ببساطة", prefix: "اشرح ده بأسلوب بسيط ومباشر:\n" }
-].forEach((act) => {
-  const b = document.createElement("button");
-  b.type = "button"; b.className = "quick-prompt-btn"; b.textContent = act.label;
-  b.onclick = () => { const cur = promptInput.value.trim(); promptInput.value = cur ? `${act.prefix}${cur}` : act.prefix; promptInput.dispatchEvent(new Event("input")); promptInput.focus(); };
-  quickPromptsEl.appendChild(b);
-});
-composerWrapEl?.insertBefore(quickPromptsEl, chatForm);
-
-const composerMetaEl = document.createElement("div");
-composerMetaEl.className = "composer-meta";
-composerMetaEl.innerHTML = `<span id="wordCountLabel">0 كلمة • 0 حرف</span><button type="button" id="clearDraftBtn" class="draft-clear-btn hidden">مسح المسودة</button>`;
-composerWrapEl?.appendChild(composerMetaEl);
-const wordCountLabel = document.getElementById("wordCountLabel");
-const clearDraftBtn = document.getElementById("clearDraftBtn");
-
-function syncComposerMeta() {
-  const val = promptInput.value || "";
-  const words = val.trim() ? val.trim().split(/\s+/).length : 0;
-  wordCountLabel.textContent = `${words} كلمة • ${val.length} حرف`;
-  clearDraftBtn.classList.toggle("hidden", !val.length);
-  try { localStorage.setItem(DRAFT_KEY, val); } catch {}
-}
-clearDraftBtn.onclick = () => { promptInput.value = ""; promptInput.style.height = "auto"; syncComposerMeta(); };
-
-promptInput.addEventListener("input", () => { promptInput.style.height = "auto"; promptInput.style.height = `${Math.min(promptInput.scrollHeight, 160)}px`; syncComposerMeta(); });
-promptInput.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); chatForm.requestSubmit(); } });
-
-chatForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (isSending) return;
-  if (isRecording && recognition) { isRecording = false; recognition.stop(); voiceBtn.classList.remove("recording"); voiceBtn.textContent = "🎙️"; }
-  const text = promptInput.value.trim();
-  if (!text && !pendingAttachment) return;
-  const chat = getActiveChat(); if (!chat) return;
-  if (!isIncognito && !chat.messages.length) chat.title = (text || pendingAttachment.name).slice(0, 28);
-  const wantsPdf = /بي\s*دي\s*إف|pdf/i.test(text);
-  chat.messages.push({ role: "user", text: text || "اشرح المرفق ده.", media: pendingAttachment ? { ...pendingAttachment } : null });
-  promptInput.value = ""; promptInput.style.height = "auto"; pendingAttachment = null;
-  try { localStorage.removeItem(DRAFT_KEY); } catch {}
-  syncComposerMeta();
-  saveChats(); setComposerBusy(true);
-  const loadingMsg = { role: "assistant", text: "جاري التفكير..." };
-  chat.messages.push(loadingMsg); render();
-  try {
-    loadingMsg.text = await askGemini(chat.messages.slice(0, -1));
-    if (wantsPdf) appendPdfCardToChat(chat, chat.title);
-  } catch (err) { loadingMsg.text = `تعذر الاتصال (${err.message}).`; }
-  finally { setComposerBusy(false); }
-  saveChats(); render();
-});
-
-document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); sidebarEl.classList.remove("collapsed"); searchInputEl.focus(); }
-  else if (e.altKey && e.key.toLowerCase() === "n") { e.preventDefault(); createNewChat(true, false); showToast("محادثة جديدة"); }
-  else if (e.key === "Escape") { attachMenuEl.classList.add("hidden"); settingsModal.classList.add("hidden"); closeMobileSidebar(); if ("speechSynthesis" in window) window.speechSynthesis.cancel(); }
-});
-
-newChatBtn.onclick = () => createNewChat(true, false);
-incognitoBtn.onclick = () => { isIncognito = !isIncognito; incognitoChat = { id: "incognito", title: "محادثة مخفية", messages: [] }; render(); closeMobileSidebar(); };
-clearAllBtn.onclick = () => { if (confirm("مسح كل المحادثات؟")) { chats = []; activeChatId = null; saveChats(); createNewChat(true, false); } };
-menuToggleBtn.onclick = () => sidebarEl.classList.toggle("collapsed");
-mobileMenuBtn.onclick = () => { sidebarEl.classList.add("open"); backdropEl.classList.add("open"); };
-backdropEl.onclick = closeMobileSidebar;
-settingsMenuBtn.onclick = () => { proxyInput.value = localStorage.getItem(PROXY_URL_STORAGE) || ""; apiKeyInput.value = localStorage.getItem(API_KEY_STORAGE) || ""; settingsModal.classList.remove("hidden"); };
-closeSettingsBtn.onclick = () => settingsModal.classList.add("hidden");
-resetModelCacheBtn.onclick = () => { localStorage.removeItem(MODEL_CACHE_KEY); alert("تم مسح الكاش."); };
-saveSettingsBtn.onclick = () => { localStorage.setItem(PROXY_URL_STORAGE, proxyInput.value.trim()); localStorage.setItem(API_KEY_STORAGE, apiKeyInput.value.trim()); settingsModal.classList.add("hidden"); updateStatus(); };
-
-createNewChat(true, false);
-const savedDraft = localStorage.getItem(DRAFT_KEY);
-if (savedDraft && !promptInput.value) { promptInput.value = savedDraft; promptInput.dispatchEvent(new Event("input")); }
-syncComposerMeta();
-// === اللغة (AR/EN)، الثيم (Dark/Light)، أصوات Saif/Aisha، ووضع Live المباشر ===
-const UI_LANG_KEY = "sse_ai_ui_lang_v1";
-const THEME_KEY = "sse_ai_theme_v1";
-const VOICE_PERSONA_KEY = "sse_ai_voice_persona_v1"; // "saif" | "aisha"
-
-let uiLang = localStorage.getItem(UI_LANG_KEY) || "ar";
-let uiTheme = localStorage.getItem(THEME_KEY) || "dark";
-let voicePersona = localStorage.getItem(VOICE_PERSONA_KEY) || "saif";
-let isLiveMode = false;
-let liveSpeaking = false;
-
-const I18N = {
-  ar: {
-    dir: "rtl",
-    langAttr: "ar",
-    newChat: "✎ محادثة جديدة",
-    placeholder: "اسأل SSE AI...",
-    send: "إرسال",
-    pdf: "تصدير PDF",
-    themeLight: "☀️ عادي",
-    themeDark: "🌙 داكن",
-    langToggle: "EN",
-    saif: "🎙️ Saif",
-    aisha: "🎙️ Aisha",
-    liveStart: "🔴 لايف",
-    liveStop: "⏹️ إيقاف اللايف",
-    liveStatus: (persona, langCode) =>
-      `وضع مباشر نشط • الصوت: ${persona === "aisha" ? "Aisha" : "Saif"} (${langCode === "en" ? "EN" : "AR"})`,
-    stopBtn: "إيقاف"
-  },
-  en: {
-    dir: "ltr",
-    langAttr: "en",
-    newChat: "✎ New chat",
-    placeholder: "Ask SSE AI...",
-    send: "Send",
-    pdf: "Export PDF",
-    themeLight: "☀️ Light",
-    themeDark: "🌙 Dark",
-    langToggle: "عربي",
-    saif: "🎙️ Saif",
-    aisha: "🎙️ Aisha",
-    liveStart: "🔴 Live",
-    liveStop: "⏹️ Stop Live",
-    liveStatus: (persona, langCode) =>
-      `Live active • Voice: ${persona === "aisha" ? "Aisha" : "Saif"} (${langCode === "ar" ? "AR" : "EN"})`,
-    stopBtn: "Stop"
-  }
-};
-
-function detectSpokenLanguage(text, fallback) {
-  const arabicMatches = (String(text || "").match(/[\u0600-\u06FF]/g) || []).length;
-  const latinMatches = (String(text || "").match(/[A-Za-z]/g) || []).length;
-  if (arabicMatches > latinMatches && arabicMatches > 0) return "ar";
-  if (latinMatches > arabicMatches && latinMatches > 0) return "en";
-  return fallback;
-}
-
-function pickBrowserVoice(persona, langCode) {
-  const voices = window.speechSynthesis?.getVoices?.() || [];
-  const prefix = langCode === "en" ? "en" : "ar";
-  const langVoices = voices.filter((v) => (v.lang || "").toLowerCase().startsWith(prefix));
-  const pool = langVoices.length ? langVoices : voices;
-
-  const femaleHints = ["female", "woman", "zira", "samantha", "victoria", "salma", "hoda", "google uk english female", "aria", "jenny"];
-  const maleHints = ["male", "man", "david", "daniel", "mark", "tarik", "hamed", "google us english", "guy"];
-  const hints = persona === "aisha" ? femaleHints : maleHints;
-
-  return (
-    pool.find((v) => hints.some((h) => (v.name || "").toLowerCase().includes(h))) ||
-    pool[0] ||
-    null
-  );
-}
-
-function speakWithPersona(text, langCode, onDone) {
-  if (!("speechSynthesis" in window)) {
-    onDone?.();
-    return;
-  }
-  window.speechSynthesis.cancel();
-  const clean = typeof cleanForPdf === "function" ? cleanForPdf(text || "") : String(text || "");
-  if (!clean) {
-    onDone?.();
-    return;
-  }
-  const utter = new SpeechSynthesisUtterance(clean);
-  utter.lang = langCode === "en" ? "en-US" : "ar-EG";
-  const chosen = pickBrowserVoice(voicePersona, langCode);
-  if (chosen) utter.voice = chosen;
-  utter.rate = voicePersona === "aisha" ? 1.03 : 0.98;
-  utter.pitch = voicePersona === "aisha" ? 1.16 : 0.9;
-  liveSpeaking = true;
-  utter.onend = () => {
-    liveSpeaking = false;
-    onDone?.();
-  };
-  utter.onerror = () => {
-    liveSpeaking = false;
-    onDone?.();
-  };
-  window.speechSynthesis.speak(utter);
-}
-
-function applyThemeAndLang() {
-  const t = I18N[uiLang] || I18N.ar;
-  document.documentElement.lang = t.langAttr;
-  document.documentElement.dir = t.dir;
-  document.body.classList.toggle("theme-light", uiTheme === "light");
-
-  if (newChatBtn) newChatBtn.textContent = t.newChat;
-  if (promptInput) promptInput.placeholder = t.placeholder;
-  if (submitBtn) submitBtn.textContent = t.send;
-  if (typeof exportPdfBtn !== "undefined" && exportPdfBtn) exportPdfBtn.textContent = t.pdf;
-
-  if (langBtn) langBtn.textContent = t.langToggle;
-  if (themeBtn) themeBtn.textContent = uiTheme === "light" ? t.themeDark : t.themeLight;
-  if (personaBtn) {
-    personaBtn.textContent = voicePersona === "aisha" ? t.aisha : t.saif;
-    personaBtn.classList.toggle("active", true);
-  }
-  if (liveBtn) {
-    liveBtn.textContent = isLiveMode ? t.liveStop : t.liveStart;
-    liveBtn.classList.toggle("live-active", isLiveMode);
-  }
-  syncLiveBanner();
-}
-
-const topbarActionsEl = chatTitleEl?.closest(".topbar")?.querySelector(".topbar-actions");
-const controlsWrap = document.createElement("div");
-controlsWrap.className = "topbar-controls";
-
-const langBtn = document.createElement("button");
-langBtn.type = "button";
-langBtn.className = "ctrl-chip";
-
-const themeBtn = document.createElement("button");
-themeBtn.type = "button";
-themeBtn.className = "ctrl-chip";
-
-const personaBtn = document.createElement("button");
-personaBtn.type = "button";
-personaBtn.className = "ctrl-chip";
-personaBtn.title = "Saif / Aisha";
-
-const liveBtn = document.createElement("button");
-liveBtn.type = "button";
-liveBtn.className = "ctrl-chip live-btn";
-
-controlsWrap.append(langBtn, themeBtn, personaBtn, liveBtn);
-topbarActionsEl?.prepend(controlsWrap);
-
+// Live banner & wave button
 const liveBannerEl = document.createElement("div");
 liveBannerEl.className = "live-banner hidden";
 const liveBannerText = document.createElement("span");
@@ -938,135 +811,49 @@ liveBannerStop.className = "ctrl-chip";
 liveBannerEl.append(liveBannerText, liveBannerStop);
 composerWrapEl?.insertBefore(liveBannerEl, composerWrapEl.firstChild);
 
-let lastDetectedSpeechLang = uiLang;
+const liveWaveBtn = document.createElement("button");
+liveWaveBtn.type = "button";
+liveWaveBtn.className = "live-wave-btn";
+liveWaveBtn.title = "Live";
+liveWaveBtn.textContent = "〰️";
+if (submitBtn?.parentElement) submitBtn.parentElement.insertBefore(liveWaveBtn, submitBtn);
+
 function syncLiveBanner() {
-  const t = I18N[uiLang] || I18N.ar;
+  const t = tNow();
   liveBannerEl.classList.toggle("hidden", !isLiveMode);
   liveBannerText.textContent = t.liveStatus(voicePersona, lastDetectedSpeechLang);
   liveBannerStop.textContent = t.stopBtn;
 }
 
-langBtn.onclick = () => {
-  uiLang = uiLang === "ar" ? "en" : "ar";
-  localStorage.setItem(UI_LANG_KEY, uiLang);
-  lastDetectedSpeechLang = uiLang;
-  applyThemeAndLang();
-};
-
-themeBtn.onclick = () => {
-  uiTheme = uiTheme === "dark" ? "light" : "dark";
-  localStorage.setItem(THEME_KEY, uiTheme);
-  applyThemeAndLang();
-};
-
-personaBtn.onclick = () => {
-  voicePersona = voicePersona === "saif" ? "aisha" : "saif";
-  localStorage.setItem(VOICE_PERSONA_KEY, voicePersona);
-  applyThemeAndLang();
-  if (typeof showToast === "function") {
-    showToast(voicePersona === "aisha" ? "Voice: Aisha" : "Voice: Saif");
+function syncComposerSubmitMode() {
+  const hasText = Boolean((promptInput?.value || "").trim()) || Boolean(pendingAttachment);
+  chatForm?.classList.toggle("has-text", hasText);
+  if (submitBtn) {
+    submitBtn.textContent = "↑";
+    submitBtn.classList.add("arrow-up");
+    submitBtn.classList.toggle("hidden", !hasText && !isSending);
   }
-};
-
-function stopLiveSession() {
-  isLiveMode = false;
-  liveSpeaking = false;
-  if (typeof recognition !== "undefined" && recognition && typeof isRecording !== "undefined" && isRecording) {
-    isRecording = false;
-    try { recognition.stop(); } catch {}
-    if (voiceBtn) {
-      voiceBtn.classList.remove("recording");
-      voiceBtn.textContent = "🎙️";
-    }
-  }
-  window.speechSynthesis?.cancel?.();
-  applyThemeAndLang();
+  liveWaveBtn.classList.toggle("hidden", hasText || isSending);
+  liveWaveBtn.classList.toggle("active", Boolean(isLiveMode));
 }
 
-liveBannerStop.onclick = stopLiveSession;
+function applyFullLocalization() {
+  const t = tNow();
+  document.documentElement.lang = t.lang;
+  document.documentElement.dir = t.dir;
+  document.body.classList.toggle("theme-light", uiTheme === "light");
 
-liveBtn.onclick = () => {
-  if (isLiveMode) {
-    stopLiveSession();
-    return;
-  }
-  if (typeof recognition === "undefined" || !recognition) {
-    alert(uiLang === "en" ? "Speech recognition is not supported." : "المتصفح لا يدعم التعرف على الصوت.");
-    return;
-  }
-  isLiveMode = true;
-  lastDetectedSpeechLang = uiLang;
-  recognition.lang = uiLang === "en" ? "en-US" : "ar-EG";
-  applyThemeAndLang();
-  try { recognition.start(); } catch {}
-};
+  if (newChatBtn) newChatBtn.textContent = t.newChat;
+  const incLabel = incognitoBtn?.querySelectorAll("span")?.[1];
+  if (incLabel) incLabel.textContent = t.incognito;
+  const secLabel = document.querySelector(".section-label");
+  if (secLabel) secLabel.textContent = t.chatsLabel;
 
-// ربط الرد المباشر في وضع Live + إرسال اللغة للـ Worker
-if (typeof askGemini === "function") {
-  const _origAskGemini = askGemini;
-  askGemini = async function patchedAskGemini(chatMessages) {
-    const proxyUrl = typeof getProxyUrl === "function" ? getProxyUrl() : "";
-    if (!proxyUrl) return _origAskGemini(chatMessages);
-    const contents = typeof buildContents === "function" ? buildContents(chatMessages) : [];
-    const lastUserText = [...(chatMessages || [])].reverse().find((m) => m.role === "user")?.text || "";
-    const activeLang = isLiveMode ? detectSpokenLanguage(lastUserText, uiLang) : uiLang;
-    lastDetectedSpeechLang = activeLang;
-
-    contents.unshift({
-      role: "user",
-      parts: [
-        {
-          text:
-            activeLang === "en"
-              ? "System instruction: Reply naturally in English without translating or mentioning voice options. If PDF is requested, write clean structured content."
-              : "تنبيه نظام: أجب طبيعياً بالعربية بدون ترجمة أو ذكر خيارات الأصوات. إذا طُلب PDF فاكتب المحتوى منظماً بوضوح."
-        }
-      ]
-    });
-
-    const res = await fetch(proxyUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents,
-        responseStyle: typeof responseStyle !== "undefined" ? responseStyle : "adaptive",
-        lang: activeLang,
-        voicePersona
-      })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-    const reply = data?.text || "";
-    if (isLiveMode && reply) {
-      speakWithPersona(reply, detectSpokenLanguage(reply, activeLang), () => {
-        if (isLiveMode && typeof recognition !== "undefined" && recognition && !isSending) {
-          recognition.lang = lastDetectedSpeechLang === "en" ? "en-US" : "ar-EG";
-          try { recognition.start(); } catch {}
-        }
-      });
-    }
-    return reply || "لم أتمكن من استخراج رد.";
-  };
-}
-
-// إرسال تلقائي بعد انتهاء جملة في وضع Live
-if (typeof recognition !== "undefined" && recognition) {
-  const _origOnResult = recognition.onresult;
-  recognition.onresult = (e) => {
-    _origOnResult?.(e);
-    if (!isLiveMode || isSending || liveSpeaking) return;
-    const latest = e.results?.[e.results.length - 1];
-    if (latest?.isFinal) {
-      const spoken = (promptInput?.value || "").trim();
-      if (spoken.length >= 2) {
-        lastDetectedSpeechLang = detectSpokenLanguage(spoken, uiLang);
-        syncLiveBanner();
-        try { recognition.stop(); } catch {}
-        chatForm?.requestSubmit?.();
-      }
-    }
-  };
-}
-
-window.speechSynthesis?.addEventListener?.("voiceschanged", () => {});
-applyThemeAndLang();
+  if (settingsMenuBtn) settingsMenuBtn.textContent = t.settings;
+  if (clearAllBtn) clearAllBtn.textContent = t.clearAll;
+  if (searchInputEl) searchInputEl.placeholder = t.searchPlaceholder;
+  if (promptInput) promptInput.placeholder = t.placeholder;
+  if (exportPdfBtn) exportPdfBtn.textContent = t.exportPdf;
+  if (exportTxtBtn) exportTxtBtn.textContent = t.exportTxt;
+  if (modeBadgeEl) modeBadgeEl.textContent = t.hiddenBadge;
+  if (connStatusEl) connStatusEl.text
