@@ -61,7 +61,7 @@ const I18N = {
     pickPhoto: "رفع صورة", pickCamera: "تصوير بالكاميرا", pickDoc: "رفع ملف",
     createImgHint: "اكتب وصف الصورة المطلوبة ثم اضغط إرسال...",
     editImgHint: "اكتب التعديل المطلوب على الصورة (شيل كذا، حط كذا، غيّر اللبس)...",
-    downloadImg: "⬇️ تحميل الصورة"
+    downloadImg: "⬇️ تحميل الصورة", zoomImg: "🔍 تكبير"
   },
   en: {
     dir: "ltr", lang: "en", newChat: "✎ New chat", incognito: "Incognito",
@@ -79,7 +79,7 @@ const I18N = {
     pickPhoto: "Upload Photo", pickCamera: "Camera", pickDoc: "Upload File",
     createImgHint: "Describe the image to create and press send...",
     editImgHint: "Describe the edit on the photo (remove, add, change outfit)...",
-    downloadImg: "⬇️ Download Image"
+    downloadImg: "⬇️ Download Image", zoomImg: "🔍 Zoom"
   }
 };
 const tNow = () => I18N[uiLang] || I18N.ar;
@@ -123,6 +123,49 @@ const resetModelCacheBtn = document.getElementById("resetModelCacheBtn");
 const saveSettingsBtn = document.getElementById("saveSettingsBtn");
 
 if (newChatBtn) newChatBtn.textContent = "✎ محادثة جديدة";
+
+const lightboxEl = document.createElement("div");
+lightboxEl.className = "img-lightbox hidden";
+lightboxEl.innerHTML = `
+  <div class="img-lightbox-backdrop"></div>
+  <div class="img-lightbox-box">
+    <div class="img-lightbox-bar">
+      <a id="lightboxDownload" class="ctrl-chip" download="sse-ai-diagram.png">⬇️ تحميل</a>
+      <button type="button" id="lightboxClose" class="ctrl-chip">✕ إغلاق</button>
+    </div>
+    <div id="lightboxContent" class="img-lightbox-content"></div>
+  </div>
+`;
+document.body.appendChild(lightboxEl);
+const lightboxContentEl = document.getElementById("lightboxContent");
+const lightboxDownloadEl = document.getElementById("lightboxDownload");
+const lightboxCloseEl = document.getElementById("lightboxClose");
+
+function closeLightbox() {
+  lightboxEl.classList.add("hidden");
+  lightboxContentEl.innerHTML = "";
+}
+lightboxCloseEl.onclick = closeLightbox;
+lightboxEl.querySelector(".img-lightbox-backdrop").onclick = closeLightbox;
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !lightboxEl.classList.contains("hidden")) closeLightbox();
+});
+
+function openLightboxForImage(src, filename = "sse-ai-image.png") {
+  lightboxContentEl.innerHTML = `<img src="${src}" alt="Preview" />`;
+  lightboxDownloadEl.href = src;
+  lightboxDownloadEl.download = filename;
+  lightboxEl.classList.remove("hidden");
+}
+
+function openLightboxForSvg(svgHtml, filename = "sse-ai-schematic.svg") {
+  lightboxContentEl.innerHTML = svgHtml;
+  const blob = new Blob([svgHtml], { type: "image/svg+xml;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  lightboxDownloadEl.href = url;
+  lightboxDownloadEl.download = filename;
+  lightboxEl.classList.remove("hidden");
+}
 
 const toastEl = document.createElement("div");
 toastEl.className = "toast-banner";
@@ -359,6 +402,7 @@ function sanitizeFileName(raw) {
 
 function cleanForPdf(rawText) {
   return String(rawText || "")
+    .replace(/diagram:star-delta/gi, "")
     .split("```").join("")
     .replace(/^#{1,6}\s*/gm, "")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
@@ -546,7 +590,9 @@ function formatInline(text) {
 }
 
 function renderMarkdown(rawText) {
-  const normalized = String(rawText || "").split("\r\n").join("\n");
+  const normalized = String(rawText || "")
+    .replace(/diagram:star-delta/gi, "")
+    .split("\r\n").join("\n");
   const codeBlocks = [];
   const placeholderText = normalized.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
     const idx = codeBlocks.length;
@@ -579,43 +625,43 @@ function renderMarkdown(rawText) {
 
 function buildStarDeltaSchematicSvg() {
   return `
-    <svg viewBox="0 0 920 560" width="100%" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)" style="background:#081224;border-radius:10px;">
-      <text x="190" y="34" fill="#cbd5e1" font-size="13" font-family="Tahoma,sans-serif">3/N/PE ~ 50 Hz 400/230 V</text>
-      <text x="72" y="62" fill="#e2e8f0" font-size="12" font-weight="700">PE</text>
-      <text x="135" y="62" fill="#f97316" font-size="12" font-weight="700">L1</text>
-      <text x="195" y="62" fill="#facc15" font-size="12" font-weight="700">L2</text>
-      <text x="255" y="62" fill="#a855f7" font-size="12" font-weight="700">L3</text>
-      <text x="305" y="62" fill="#e2e8f0" font-size="12" font-weight="700">N</text>
-      <line x1="76" y1="74" x2="76" y2="425" stroke="#22c55e" stroke-width="2.2" stroke-dasharray="6,5"/>
-      <line x1="138" y1="74" x2="138" y2="215" stroke="#f97316" stroke-width="2.5"/>
-      <line x1="198" y1="74" x2="198" y2="215" stroke="#facc15" stroke-width="2.5"/>
-      <line x1="258" y1="74" x2="258" y2="215" stroke="#a855f7" stroke-width="2.5"/>
-      <text x="28" y="136" fill="#38bdf8" font-size="13" font-weight="700">Q1</text>
-      <path d="M138 115 L152 142 M198 115 L212 142 M258 115 L272 142" stroke="#e2e8f0" stroke-width="2.4"/>
-      <text x="28" y="226" fill="#38bdf8" font-size="13" font-weight="700">KM1</text>
-      <path d="M138 210 L158 246 M198 210 L218 246 M258 210 L278 246" stroke="#e2e8f0" stroke-width="2.4"/>
-      <text x="392" y="226" fill="#38bdf8" font-size="13" font-weight="700">KM3</text>
-      <path d="M320 210 L340 246 M352 210 L372 246 M384 210 L398 246" stroke="#e2e8f0" stroke-width="2.2" stroke-dasharray="4,3"/>
-      <text x="28" y="294" fill="#38bdf8" font-size="13" font-weight="700">OL</text>
-      <rect x="128" y="274" width="20" height="34" fill="none" stroke="#cbd5e1" stroke-width="2"/>
-      <rect x="188" y="274" width="20" height="34" fill="none" stroke="#cbd5e1" stroke-width="2"/>
-      <rect x="248" y="274" width="20" height="34" fill="none" stroke="#cbd5e1" stroke-width="2"/>
-      <text x="28" y="378" fill="#38bdf8" font-size="13" font-weight="700">M1</text>
-      <rect x="115" y="330" width="175" height="92" rx="6" fill="none" stroke="#64748b" stroke-width="1.6" stroke-dasharray="5,4"/>
-      <path d="M138 345 C148 355 128 365 138 375 C148 385 128 395 138 405" fill="none" stroke="#f97316" stroke-width="2.5"/>
-      <path d="M198 345 C208 355 188 365 198 375 C208 385 188 395 198 405" fill="none" stroke="#facc15" stroke-width="2.5"/>
-      <path d="M258 345 C268 355 248 365 258 375 C268 385 248 395 258 405" fill="none" stroke="#a855f7" stroke-width="2.5"/>
-      <text x="28" y="486" fill="#38bdf8" font-size="13" font-weight="700">KM2</text>
-      <line x1="138" y1="455" x2="258" y2="455" stroke="#38bdf8" stroke-width="2.2"/>
-      <circle cx="565" cy="48" r="5" fill="#38bdf8"/>
-      <text x="576" y="52" fill="#e2e8f0" font-size="12">L1 230 V AC (L1-N)</text>
-      <line x1="565" y1="53" x2="565" y2="275" stroke="#38bdf8" stroke-width="2.6"/>
-      <line x1="528" y1="275" x2="865" y2="275" stroke="#38bdf8" stroke-width="2.2"/>
-      <rect x="540" y="395" width="50" height="36" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/><text x="565" y="418" text-anchor="middle" fill="#e2e8f0" font-size="12">KM1</text>
-      <rect x="640" y="395" width="50" height="36" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/><text x="665" y="418" text-anchor="middle" fill="#facc15" font-size="12">KT</text>
-      <rect x="740" y="395" width="50" height="36" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/><text x="765" y="418" text-anchor="middle" fill="#38bdf8" font-size="12">KM2</text>
-      <rect x="840" y="395" width="50" height="36" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/><text x="865" y="418" text-anchor="middle" fill="#22c55e" font-size="12">KM3</text>
-      <line x1="528" y1="452" x2="865" y2="452" stroke="#94a3b8" stroke-width="2"/>
+    <svg viewBox="0 0 1120 640" width="100%" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)" style="background:#081224;border-radius:12px;">
+      <text x="220" y="38" fill="#cbd5e1" font-size="15" font-family="Tahoma,sans-serif">3/N/PE ~ 50 Hz 400/230 V</text>
+      <text x="72" y="70" fill="#22c55e" font-size="14" font-weight="700">PE</text>
+      <text x="150" y="70" fill="#f97316" font-size="14" font-weight="700">L1</text>
+      <text x="225" y="70" fill="#facc15" font-size="14" font-weight="700">L2</text>
+      <text x="300" y="70" fill="#a855f7" font-size="14" font-weight="700">L3</text>
+      <text x="375" y="70" fill="#e2e8f0" font-size="14" font-weight="700">N</text>
+      <line x1="80" y1="84" x2="80" y2="480" stroke="#22c55e" stroke-width="2.5" stroke-dasharray="7,5"/>
+      <line x1="158" y1="84" x2="158" y2="245" stroke="#f97316" stroke-width="3"/>
+      <line x1="233" y1="84" x2="233" y2="245" stroke="#facc15" stroke-width="3"/>
+      <line x1="308" y1="84" x2="308" y2="245" stroke="#a855f7" stroke-width="3"/>
+      <text x="26" y="155" fill="#38bdf8" font-size="15" font-weight="700">Q1</text>
+      <path d="M158 130 L178 165 M233 130 L253 165 M308 130 L328 165" stroke="#e2e8f0" stroke-width="3"/>
+      <text x="26" y="255" fill="#38bdf8" font-size="15" font-weight="700">KM1</text>
+      <path d="M158 238 L182 278 M233 238 L257 278 M308 238 L332 278" stroke="#e2e8f0" stroke-width="3"/>
+      <text x="455" y="255" fill="#38bdf8" font-size="15" font-weight="700">KM3</text>
+      <path d="M385 238 L408 278 M422 238 L445 278 M459 238 L482 278" stroke="#e2e8f0" stroke-width="2.6" stroke-dasharray="5,3"/>
+      <text x="26" y="338" fill="#38bdf8" font-size="15" font-weight="700">OL</text>
+      <rect x="146" y="314" width="24" height="40" fill="none" stroke="#cbd5e1" stroke-width="2.4"/>
+      <rect x="221" y="314" width="24" height="40" fill="none" stroke="#cbd5e1" stroke-width="2.4"/>
+      <rect x="296" y="314" width="24" height="40" fill="none" stroke="#cbd5e1" stroke-width="2.4"/>
+      <text x="26" y="432" fill="#38bdf8" font-size="15" font-weight="700">M1</text>
+      <rect x="128" y="380" width="215" height="106" rx="8" fill="none" stroke="#64748b" stroke-width="2" stroke-dasharray="6,5"/>
+      <path d="M158 398 C170 410 146 422 158 434 C170 446 146 458 158 470" fill="none" stroke="#f97316" stroke-width="3"/>
+      <path d="M233 398 C245 410 221 422 233 434 C245 446 221 458 233 470" fill="none" stroke="#facc15" stroke-width="3"/>
+      <path d="M308 398 C320 410 296 422 308 434 C320 446 296 458 308 470" fill="none" stroke="#a855f7" stroke-width="3"/>
+      <text x="26" y="555" fill="#38bdf8" font-size="15" font-weight="700">KM2</text>
+      <line x1="158" y1="520" x2="308" y2="520" stroke="#38bdf8" stroke-width="2.6"/>
+      <circle cx="675" cy="56" r="6" fill="#38bdf8"/>
+      <text x="690" y="61" fill="#e2e8f0" font-size="14">L1 230 V AC (L1-N)</text>
+      <line x1="675" y1="62" x2="675" y2="315" stroke="#38bdf8" stroke-width="3"/>
+      <line x1="630" y1="315" x2="1055" y2="315" stroke="#38bdf8" stroke-width="2.6"/>
+      <rect x="645" y="455" width="60" height="44" fill="#0f172a" stroke="#e2e8f0" stroke-width="2.4"/><text x="675" y="483" text-anchor="middle" fill="#e2e8f0" font-size="14">KM1</text>
+      <rect x="770" y="455" width="60" height="44" fill="#0f172a" stroke="#e2e8f0" stroke-width="2.4"/><text x="800" y="483" text-anchor="middle" fill="#facc15" font-size="14">KT</text>
+      <rect x="895" y="455" width="60" height="44" fill="#0f172a" stroke="#e2e8f0" stroke-width="2.4"/><text x="925" y="483" text-anchor="middle" fill="#38bdf8" font-size="14">KM2</text>
+      <rect x="1020" y="455" width="60" height="44" fill="#0f172a" stroke="#e2e8f0" stroke-width="2.4"/><text x="1050" y="483" text-anchor="middle" fill="#22c55e" font-size="14">KM3</text>
+      <line x1="630" y1="528" x2="1055" y2="528" stroke="#94a3b8" stroke-width="2.4"/>
     </svg>
   `;
 }
@@ -623,9 +669,18 @@ function buildStarDeltaSchematicSvg() {
 function extractAndRenderVisualBlocks(container, rawText) {
   const text = String(rawText || "");
   if (text.toLowerCase().includes("diagram:star-delta")) {
+    const svgHtml = buildStarDeltaSchematicSvg();
     const card = document.createElement("div");
     card.className = "visual-card";
-    card.innerHTML = `<div class="visual-title">⚡ Star-Delta Power & Control Schematic</div>${buildStarDeltaSchematicSvg()}`;
+    card.innerHTML = `
+      <div class="visual-title">
+        <span>⚡ Star-Delta Power & Control Schematic</span>
+        <button type="button" class="msg-action-btn zoom-svg-btn">${tNow().zoomImg}</button>
+      </div>
+      <div class="svg-click-wrap">${svgHtml}</div>
+    `;
+    card.querySelector(".zoom-svg-btn").onclick = () => openLightboxForSvg(svgHtml, "star-delta-schematic.svg");
+    card.querySelector(".svg-click-wrap").onclick = () => openLightboxForSvg(svgHtml, "star-delta-schematic.svg");
     container.appendChild(card);
   }
 }
@@ -822,8 +877,8 @@ function renderMessages() {
         wrap.style.marginTop = "8px";
         const img = document.createElement("img");
         img.src = m.generatedImage;
-        img.style.maxWidth = "100%";
-        img.style.borderRadius = "12px";
+        img.style.cursor = "zoom-in";
+        img.onclick = () => openLightboxForImage(m.generatedImage, "sse-ai-image.png");
         const dl = document.createElement("a");
         dl.href = m.generatedImage;
         dl.download = "sse-ai-image.png";
@@ -870,7 +925,13 @@ function renderMessages() {
         wrap.style.marginTop = "0";
         wrap.style.marginBottom = m.text ? "8px" : "0";
         if (m.media.mimeType?.startsWith("video/")) { const v = document.createElement("video"); v.src = m.media.dataUrl; v.controls = true; wrap.appendChild(v); }
-        else if (m.media.mimeType?.startsWith("image/")) { const img = document.createElement("img"); img.src = m.media.dataUrl; wrap.appendChild(img); }
+        else if (m.media.mimeType?.startsWith("image/")) {
+          const img = document.createElement("img");
+          img.src = m.media.dataUrl;
+          img.style.cursor = "zoom-in";
+          img.onclick = () => openLightboxForImage(m.media.dataUrl, m.media.name || "photo.png");
+          wrap.appendChild(img);
+        }
         else { const d = document.createElement("div"); d.textContent = `📎 ${m.media.name}`; wrap.appendChild(d); }
         div.appendChild(wrap);
       }
