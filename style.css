@@ -624,3 +624,116 @@ body {
     inset-inline-start: 16px;
   }
 }
+/* === الخطوة 4: لمسات Gemini الأنعم === */
+@keyframes sseFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.messages {
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.messages::-webkit-scrollbar,
+.history-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.messages::-webkit-scrollbar-thumb,
+.history-list::-webkit-scrollbar-thumb {
+  background: rgba(154, 160, 166, 0.25);
+  border-radius: 999px;
+}
+
+.msg {
+  animation: sseFadeUp 0.18s ease-out;
+}
+
+.msg.assistant {
+  background: transparent;
+  border: none;
+  padding-inline: 6px;
+  max-width: min(800px, 94%);
+}
+
+.msg.user {
+  background: linear-gradient(180deg, #2d2f34, #25272b);
+  border-radius: 20px 20px 6px 20px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+
+.msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.msg-action-btn {
+  background: var(--panel);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.15s ease;
+}
+
+.msg-action-btn:hover {
+  background: var(--panel-2);
+  color: var(--accent);
+  border-color: rgba(168, 199, 250, 0.35);
+}
+
+.md-h {
+  color: var(--accent);
+  font-size: 1.04rem;
+  font-weight: 700;
+  margin: 14px 0 6px;
+}
+
+.md-p {
+  margin: 6px 0;
+  line-height: 1.78;
+}
+
+.md-list {
+  margin: 6px 0 12px;
+  padding-inline-start: 22px;
+  line-height: 1.75;
+}
+
+.composer {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.composer:focus-within {
+  border-color: rgba(168, 199, 250, 0.45);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
+}
+
+.attach-popover {
+  animation: sseFadeUp 0.15s ease-out;
+  backdrop-filter: blur(12px);
+}
+
+.pdf-card {
+  background: linear-gradient(180deg, #1f2228, #191b20);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 14px 16px;
+  min-width: 250px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+}
