@@ -73,6 +73,15 @@ const I18N = {
 };
 const tNow = () => I18N[uiLang] || I18N.ar;
 
+const LIVE_SPEAKER_SVG = `
+  <svg viewBox="0 0 28 24" width="20" height="18" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <circle cx="9.5" cy="7.2" r="3.4" fill="currentColor"/>
+    <path d="M3.5 20c0-3.3 2.7-5.7 6-5.7s6 2.4 6 5.7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    <path d="M17.5 8.5c1.5 1.1 1.5 5.9 0 7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    <path d="M21.5 6.2c2.5 2.4 2.5 9.2 0 11.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </svg>
+`;
+
 const sidebarEl = document.getElementById("sidebar");
 const backdropEl = document.getElementById("sidebarBackdrop");
 const menuToggleBtn = document.getElementById("menuToggleBtn");
@@ -413,7 +422,7 @@ function applyLocalization() {
   exportPdfBtn.textContent = t.exportPdf;
   exportTxtBtn.textContent = t.exportTxt;
   langBtn.textContent = t.langBtn;
-  themeBtn.textContent = t.dark;
+  themeBtn.textContent = "🌙 DARK";
   themeBtn.className = `theme-switch-btn ${uiTheme === "dark" ? "is-dark" : ""}`;
   personaBtn.textContent = voicePersona === "aisha" ? "🎙️ Aisha" : "🎙️ Saif";
   liveBtn.textContent = isLiveMode ? t.liveStop : t.liveStart;
@@ -560,16 +569,19 @@ function extractAndRenderVisualBlocks(container, rawText) {
         <path d="M 0 1 L 10 5 L 0 9 z" fill="#a8c7fa"/></marker></defs>`;
     lines.forEach((line, idx) => {
       const y = 24 + idx * 78;
-      const clean = line.replace(/^(start|end|process|decision|io)\s*[:\-–>]\s*/i, "");
+      const clean = line
+        .replace(/^(start|end|process|decision|io)\s*[:\-–>]\s*/i, "")
+        .split("->").join(" ← ")
+        .split("_").join(" ");
       const kind = (line.match(/^(start|end|process|decision|io)/i)?.[1] || "process").toLowerCase();
       if (kind === "start" || kind === "end") {
         svg += `<rect x="140" y="${y}" width="240" height="44" rx="22" fill="#1b345c" stroke="#a8c7fa" stroke-width="2"/>`;
       } else if (kind === "decision") {
         svg += `<polygon points="260,${y - 4} 395,${y + 22} 260,${y + 48} 125,${y + 22}" fill="#282a2c" stroke="#f59e0b" stroke-width="2"/>`;
       } else {
-        svg += `<rect x="115" y="${y}" width="290" height="44" rx="8" fill="#1e1f20" stroke="#a8c7fa" stroke-width="1.8"/>`;
+        svg += `<rect x="95" y="${y}" width="330" height="44" rx="8" fill="#1e1f20" stroke="#a8c7fa" stroke-width="1.8"/>`;
       }
-      svg += `<text x="260" y="${y + 27}" text-anchor="middle" fill="#e3e3e3" font-size="13" font-family="Tahoma,sans-serif">${escapeHtml(clean.slice(0, 44))}</text>`;
+      svg += `<text x="260" y="${y + 27}" text-anchor="middle" fill="#e3e3e3" font-size="12.5" font-family="Tahoma,sans-serif">${escapeHtml(clean.slice(0, 48))}</text>`;
       if (idx < lines.length - 1) {
         svg += `<line x1="260" y1="${y + 48}" x2="260" y2="${y + 74}" stroke="#a8c7fa" stroke-width="2" marker-end="url(#arr)"/>`;
       }
@@ -893,7 +905,7 @@ const liveWaveBtn = document.createElement("button");
 liveWaveBtn.type = "button";
 liveWaveBtn.className = "live-wave-btn";
 liveWaveBtn.title = "Live";
-liveWaveBtn.textContent = "〰️";
+liveWaveBtn.innerHTML = LIVE_SPEAKER_SVG;
 if (submitBtn?.parentElement) submitBtn.parentElement.insertBefore(liveWaveBtn, submitBtn);
 
 function syncLiveBanner() {
