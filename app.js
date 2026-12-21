@@ -1277,16 +1277,28 @@ function syncComposerMeta() {
     clearDraftBtn.textContent = tNow().clearDraft;
     clearDraftBtn.classList.toggle("hidden", !val.length);
   }
-  try { localStorage.setItem(DRAFT_KEY, val); } catch {}
+  if (!isSending) {
+    try {
+      if (val.trim()) localStorage.setItem(DRAFT_KEY, val);
+      else localStorage.removeItem(DRAFT_KEY);
+    } catch {}
+  }
 }
-if (clearDraftBtn) {
-  clearDraftBtn.onclick = () => {
-    if (!promptInput) return;
+
+function clearComposerDraft() {
+  voiceBaseText = "";
+  voiceFinalText = "";
+  if (promptInput) {
     promptInput.value = "";
     promptInput.style.height = "auto";
-    syncComposerMeta();
-    syncComposerSubmitMode();
-  };
+  }
+  try { localStorage.removeItem(DRAFT_KEY); } catch {}
+  syncComposerMeta();
+  syncComposerSubmitMode();
+}
+
+if (clearDraftBtn) {
+  clearDraftBtn.onclick = clearComposerDraft;
 }
 
 if (promptInput) {
@@ -1320,11 +1332,10 @@ if (chatForm) {
     const srcImg = isEditRequest ? (editSourceImage || pendingAttachment) : null;
 
     chat.messages.push({ role: "user", text: text || "اشرح المرفق.", media: pendingAttachment ? { ...pendingAttachment } : null });
-    if (promptInput) { promptInput.value = ""; promptInput.style.height = "auto"; }
     pendingAttachment = null;
-    try { localStorage.removeItem(DRAFT_KEY); } catch {}
-    syncComposerMeta();
-    syncComposerSubmitMode();
+    editSourceImage = null;
+    imageToolMode = null;
+    clearComposerDraft();
     saveChats();
     setComposerBusy(true);
     const loading = { role: "assistant", text: tNow().thinking };
@@ -1342,8 +1353,6 @@ if (chatForm) {
     } catch (err) {
       loading.text = `تعذر الاتصال (${err.message}).`;
     } finally {
-      imageToolMode = null;
-      editSourceImage = null;
       setComposerBusy(false);
     }
     saveChats();
