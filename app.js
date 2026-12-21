@@ -3,8 +3,8 @@ const API_KEY_STORAGE = "sse_ai_gemini_key_v1";
 const MODEL_CACHE_KEY = "sse_ai_gemini_model_v2";
 const PROXY_URL_STORAGE = "sse_ai_proxy_url_v1";
 
-// ضع هنا رابط Cloudflare Worker بعد الخطوة 3 ليبدأ الجميع فوراً بدون إعداد مفتاح
-const DEFAULT_PROXY_URL = "";
+// رابط Cloudflare Worker للوصول الفوري بدون إعداد مفتاح
+const DEFAULT_PROXY_URL = "https://sse-ai-proxy.saifesawy58.workers.dev";
 const MAX_MEDIA_BYTES = 15 * 1024 * 1024;
 
 let chats = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
