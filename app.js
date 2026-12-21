@@ -44,7 +44,7 @@ const resetModelCacheBtn = document.getElementById("resetModelCacheBtn");
 const saveSettingsBtn = document.getElementById("saveSettingsBtn");
 
 // --- عناصر إضافية: خيارات الأسلوب + قائمة (+) + تصدير PDF ---
-const topbarEl = chatTitleEl?.parentElement;
+const topbarEl = chatTitleEl?.closest(".topbar");
 const styleBarEl = document.createElement("div");
 styleBarEl.className = "style-bar";
 styleBarEl.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--border,#333);";
@@ -82,8 +82,8 @@ const exportPdfBtn = document.createElement("button");
 exportPdfBtn.type = "button";
 exportPdfBtn.textContent = "PDF";
 exportPdfBtn.title = "تصدير المحادثة PDF";
-exportPdfBtn.style.cssText = "padding:4px 10px;border-radius:8px;border:1px solid #444;background:transparent;color:inherit;cursor:pointer;margin-inline-start:auto;";
-topbarEl?.appendChild(exportPdfBtn);
+exportPdfBtn.style.cssText = "padding:4px 10px;border-radius:8px;border:1px solid #444;background:transparent;color:inherit;cursor:pointer;margin-inline-start:8px;";
+topbarEl?.querySelector(".topbar-actions")?.prepend(exportPdfBtn);
 
 // مدخلات منفصلة للصور والكاميرا والملفات
 const photoInput = document.createElement("input");
@@ -160,35 +160,59 @@ cameraInput.onchange = () => { handlePickedFile(cameraInput.files?.[0]); cameraI
 docInput.onchange = () => { handlePickedFile(docInput.files?.[0]); docInput.value = ""; };
 mediaInput.onchange = () => { handlePickedFile(mediaInput.files?.[0]); mediaInput.value = ""; };
 
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function exportChatToPdf(titleText, msgs) {
   const safeTitle = escapeHtml(titleText || "SSE AI Chat");
   const rows = (msgs || [])
     .map((m) => {
       const roleLabel = m.role === "assistant" ? "SSE AI" : "أنت";
       const body = escapeHtml(m.text || "").replace(/\n/g, "<br>");
-      return `<div style="margin-bottom:14px;padding:10px;border:1px solid #ddd;border-radius:8px;"><strong>${roleLabel}:</strong><div>${body}</div></div>`;
+      return `<div style="margin-bottom:12px;padding:10px;border:1px solid #d4d4d8;border-radius:8px;page-break-inside:avoid;">
+        <div style="font-weight:bold;margin-bottom:4px;color:#111827;">${roleLabel}</div>
+        <div style="color:#1f2937;line-height:1.6;">${body}</div>
+      </div>`;
     })
     .join("");
+
+  const container = document.createElement("div");
+  container.dir = "rtl";
+  container.style.cssText = "font-family:Tahoma,Arial,sans-serif;padding:20px;color:#111;background:#fff;";
+  container.innerHTML = `
+    <h2 style="margin:0 0 14px;font-size:18px;border-bottom:2px solid #2563eb;padding-bottom:6px;">${safeTitle}</h2>
+    ${rows || "<p>لا توجد رسائل.</p>"}
+  `;
+
+  if (typeof window.html2pdf === "function") {
+    const fileName = `${(titleText || "sse-ai-chat").replace(/[\\/:*?"<>|]+/g, "_")}.pdf`;
+    window
+      .html2pdf()
+      .set({
+        margin: [10, 10, 10, 10],
+        filename: fileName,
+        image: { type: "jpeg", quality: 0.96 },
+        html2canvas: { scale: 2, useCORS: true },
+        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
+      })
+      .from(container)
+      .save();
+    return;
+  }
 
   const win = window.open("", "_blank");
   if (!win) {
     alert("اسمح بفتح النوافذ المنبثقة لتصدير PDF.");
     return;
   }
-  win.document.write(`
-    <html dir="rtl" lang="ar">
-      <head>
-        <meta charset="utf-8" />
-        <title>${safeTitle}</title>
-        <style>body{font-family:Tahoma,Arial,sans-serif;padding:24px;color:#111;}h1{font-size:20px;margin-bottom:16px;}</style>
-      </head>
-      <body>
-        <h1>${safeTitle}</h1>
-        ${rows || "<p>لا توجد رسائل.</p>"}
-        <script>window.onload = () => { window.print(); };</script>
-      </body>
-    </html>
-  `);
+  win.document.write(
+    `<html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${safeTitle}</title><style>body{font-family:Tahoma,Arial,sans-serif;padding:24px;color:#111;}h1{font-size:20px;margin-bottom:16px;}</style></head><body>${container.outerHTML}<script>window.onload=()=>window.print();</script></body></html>`
+  );
   win.document.close();
 }
 
@@ -250,14 +274,6 @@ function createNewChat(forceNormal = true, shouldSave = true) {
   if (shouldSave) saveChats();
   render();
   closeMobileSidebar();
-}
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function formatInline(text) {
