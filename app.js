@@ -12,6 +12,7 @@ let activeChatId = chats[0]?.id || null;
 let isIncognito = false;
 let incognitoChat = null;
 let pendingAttachment = null;
+let isSending = false;
 
 const sidebarEl = document.getElementById("sidebar");
 const backdropEl = document.getElementById("sidebarBackdrop");
@@ -32,6 +33,7 @@ const mediaInput = document.getElementById("mediaInput");
 const attachBtn = document.getElementById("attachBtn");
 const voiceBtn = document.getElementById("voiceBtn");
 const promptInput = document.getElementById("promptInput");
+const submitBtn = chatForm.querySelector('button[type="submit"]');
 
 const settingsModal = document.getElementById("settingsModal");
 const closeSettingsBtn = document.getElementById("closeSettingsBtn");
@@ -48,13 +50,24 @@ function updateStatus() {
   modeBadgeEl.classList.toggle("hidden", !isIncognito);
   incognitoBtn.classList.toggle("active", isIncognito);
 
-  if (getProxyUrl()) {
+  if (isSending) {
+    connStatusEl.textContent = "جاري الإرسال...";
+  } else if (getProxyUrl()) {
     connStatusEl.textContent = "جاهز تلقائياً";
   } else if ((localStorage.getItem(API_KEY_STORAGE) || "").trim()) {
     connStatusEl.textContent = "مفتاح محلي";
   } else {
     connStatusEl.textContent = "يحتاج إعداد";
   }
+}
+
+function setComposerBusy(busy) {
+  isSending = busy;
+  if (submitBtn) submitBtn.disabled = busy;
+  promptInput.disabled = busy;
+  attachBtn.disabled = busy;
+  voiceBtn.disabled = busy;
+  updateStatus();
 }
 
 function saveChats() {
@@ -245,6 +258,7 @@ function renderWelcome() {
   `;
   card.querySelectorAll(".chip").forEach((chip) => {
     chip.onclick = () => {
+      if (isSending) return;
       promptInput.value = chip.getAttribute("data-q");
       promptInput.dispatchEvent(new Event("input"));
       chatForm.requestSubmit();
@@ -382,8 +396,10 @@ async function askGemini(chatMessages) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ contents })
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || `HTTP ${res.status}`);
+    }
     return data?.text || data?.candidates?.[0]?.content?.parts?.[0]?.text || "لم أتمكن من استخراج رد.";
   }
 
@@ -402,8 +418,8 @@ async function askGemini(chatMessages) {
         body: JSON.stringify({ contents })
       }
     );
+    const data = await res.json().catch(() => ({}));
     if (res.ok) {
-      const data = await res.json();
       return data?.candidates?.[0]?.content?.parts?.[0]?.text || "لم أتمكن من استخراج رد.";
     }
     if (res.status === 404 && attempt === 0) {
@@ -411,7 +427,7 @@ async function askGemini(chatMessages) {
       model = await resolveModel(apiKey, true);
       continue;
     }
-    throw new Error(`HTTP ${res.status}`);
+    throw new Error(data?.error?.message || `HTTP ${res.status}`);
   }
 }
 
@@ -481,6 +497,7 @@ promptInput.addEventListener("keydown", (e) => {
 
 chatForm.addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (isSending) return;
   const text = promptInput.value.trim();
   if (!text && !pendingAttachment) return;
 
@@ -502,6 +519,7 @@ chatForm.addEventListener("submit", async (e) => {
   pendingAttachment = null;
   mediaInput.value = "";
   saveChats();
+  setComposerBusy(true);
   render();
 
   const loadingMsg = { role: "assistant", text: "جاري التفكير..." };
@@ -512,6 +530,8 @@ chatForm.addEventListener("submit", async (e) => {
     loadingMsg.text = await askGemini(chat.messages.slice(0, -1));
   } catch (err) {
     loadingMsg.text = `تعذر الاتصال (${err.message}).`;
+  } finally {
+    setComposerBusy(false);
   }
   saveChats();
   render();
