@@ -13,6 +13,15 @@ const DEFAULT_PROXY_URL = "https://sse-ai-proxy.saifesawy58.workers.dev";
 const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
 const INLINE_PDF_SAFE_BYTES = 18 * 1024 * 1024;
 
+const ENGINEERING_SYSTEM_PROMPT = `
+أنت SSE AI، مساعد هندسي وتقني فائق الدقة. التزم بالقواعد التالية دائماً:
+1. لا تقل أبداً "لا أستطيع" أو "مش عارف" في الشرح أو التحليل أو الرسومات الهندسية.
+2. عند شرح أي نص أو صورة أو ملف: قدّم (أ) خلاصة سريعة، (ب) شرح مبسط ثم تفصيلي، (ج) القوانين/المنطق/الحالات الحدية، (د) خطوات عملية أو أمثلة.
+3. عند طلب رسم Flowchart: اكتب كتلة \`\`\`flowchart ثم عرّف العقد بوضوح (start/end بيضاوي، process مستطيل، decision معين، io متوازي أضلاع) والأسهم، ليرسمها التطبيق كـ SVG واضح.
+4. عند طلب رسم Star-Delta (نجمة-دلتا): اكتب كتلة \`\`\`diagram:star-delta مع شرح دوائر القوى والتحكم والتوقيت الزمني ونقاط الأمان (Interlock).
+5. عند طلب رسم 3D plot: اكتب كتلة \`\`\`plot3d بصيغة JSON مثل {"title":"z = sin(x)*cos(y)","expr":"sin(x)*cos(y)","range":[-5,5]} ليرسمها التطبيق 3D تفاعلياً، وأرفق كود MATLAB/Python مكافئ عند الحاجة.
+`;
+
 function safeParse(raw, fallback) {
   try { return JSON.parse(raw); } catch { return fallback; }
 }
@@ -94,7 +103,6 @@ const saveSettingsBtn = document.getElementById("saveSettingsBtn");
 
 if (newChatBtn) newChatBtn.textContent = "✎ محادثة جديدة";
 
-// Toast
 const toastEl = document.createElement("div");
 toastEl.className = "toast-banner";
 document.body.appendChild(toastEl);
@@ -106,14 +114,12 @@ function showToast(msg) {
   toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1800);
 }
 
-// بحث السجل (مُعرّف قبل applyLocalization لتجنب ReferenceError)
 const searchInputEl = document.createElement("input");
 searchInputEl.type = "search";
 searchInputEl.className = "history-search";
 searchInputEl.placeholder = "ابحث في المحادثات...";
 historyListEl?.parentElement?.insertBefore(searchInputEl, historyListEl);
 
-// شريط أسلوب الرد
 const styleBarEl = document.createElement("div");
 styleBarEl.className = "style-bar";
 const STYLES = [
@@ -145,7 +151,6 @@ function syncStyleButtons() {
   });
 }
 
-// أزرار الهيدر
 const topbarActions = chatTitleEl?.closest(".topbar")?.querySelector(".topbar-actions");
 const langBtn = document.createElement("button");
 langBtn.type = "button";
@@ -179,7 +184,6 @@ exportTxtBtn.textContent = "TXT";
 
 topbarActions?.prepend(langBtn, themeBtn, personaBtn, liveBtn, exportTxtBtn, exportPdfBtn);
 
-// مدخلات المرفقات
 const photoInput = document.createElement("input");
 photoInput.type = "file";
 photoInput.accept = "image/jpeg,image/png,image/webp,image/gif";
@@ -197,7 +201,6 @@ docInput.accept = ".pdf,.txt,.md,.csv,.json,application/pdf,text/plain";
 docInput.className = "hidden";
 document.body.append(photoInput, cameraInput, docInput);
 
-// قائمة (+)
 if (attachBtn) {
   attachBtn.textContent = "+";
   attachBtn.title = "إضافة مرفق";
@@ -335,32 +338,7 @@ function getPdfBlobUrl(titleText, msgs) {
 
 function downloadPdfFile(titleText, msgs) {
   const container = buildPdfElement(titleText, msgs);
-  const fileName = `${cleanForPdf(titleText || "sse-ai-chat").replace(/[\\/:*?"<>|]+/g, "_")}.pdf`;
-  if (typeof window.html2pdf === "function") {
-    window.html2pdf().set({
-      margin: [10, 10, 10, 10],
-      filename: fileName,
-      image: { type: "jpeg", quality: 0.96 },
-      html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" },
-      jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
-    }).from(container).save();
-    return;
-  }
-  const url = getPdfBlobUrl(titleText, msgs);
-  const win = window.open(url, "_blank");
-  if (win) win.onload = () => win.print();
-}
-
-function openPdfPreview(titleText, msgs) {
-  const url = getPdfBlobUrl(titleText, msgs);
-  const win = window.open(url, "_blank");
-  if (!win) alert("اسمح بفتح النوافذ المنبثقة لفتح معاينة PDF.");
-}
-
-function appendPdfCardToChat(chat, titleText) {
-  if (!chat) return;
-  const snapshot = chat.messages.filter((m) => m.type !== "pdf").map((m) => ({ role: m.role, text: m.text || "" }));
-  chat.messages.push({ type: "pdf", role: "assistant", title: `${cleanForPdf(titleText || "محادثة SSE AI")}.pdf`, snapshot });
+  const fileName = `${cleanForPdf(titleText \vert{}\vert{} "sse-ai-chat").replace(/[\\/:*?"<>\vert{}]+/g, "_")}.pdf`; if (typeof window.html2pdf === "function") { window.html2pdf().set({ margin: [10, 10, 10, 10], filename: fileName, image: { type: "jpeg", quality: 0.96 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" }, jsPDF: { unit: "mm", format: "a4", orientation: "portrait" } }).from(container).save(); return; } const url = getPdfBlobUrl(titleText, msgs); const win = window.open(url, "_blank"); if (win) win.onload = () => win.print(); }  function openPdfPreview(titleText, msgs) { const url = getPdfBlobUrl(titleText, msgs); const win = window.open(url, "_blank"); if (!win) alert("اسمح بفتح النوافذ المنبثقة لفتح معاينة PDF."); }  function appendPdfCardToChat(chat, titleText) { if (!chat) return; const snapshot = chat.messages.filter((m) => m.type !== "pdf").map((m) => ({ role: m.role, text: m.text \vert{}\vert{} "" })); chat.messages.push({ type: "pdf", role: "assistant", title: `${cleanForPdf(titleText || "محادثة SSE AI")}.pdf`, snapshot });
 }
 
 exportPdfBtn.onclick = () => {
@@ -382,27 +360,7 @@ exportTxtBtn.onclick = () => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${cleanForPdf(chat.title || "sse-ai-chat").replace(/[\\/:*?"<>|]+/g, "_")}.txt`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast("تم تنزيل ملف TXT");
-};
-
-function getProxyUrl() { return (localStorage.getItem(PROXY_URL_STORAGE) || DEFAULT_PROXY_URL || "").trim(); }
-
-function applyLocalization() {
-  const t = tNow();
-  document.documentElement.lang = t.lang;
-  document.documentElement.dir = t.dir;
-  document.body.classList.toggle("theme-light", uiTheme === "light");
-  if (newChatBtn) newChatBtn.textContent = t.newChat;
-  if (promptInput) promptInput.placeholder = t.placeholder;
-  if (searchInputEl) searchInputEl.placeholder = t.search;
-  exportPdfBtn.textContent = t.exportPdf;
-  exportTxtBtn.textContent = t.exportTxt;
-  langBtn.textContent = t.langBtn;
-  themeBtn.textContent = t.dark;
-  themeBtn.className = `theme-switch-btn ${uiTheme === "dark" ? "is-dark" : ""}`;
+  a.download = `${cleanForPdf(chat.title \vert{}\vert{} "sse-ai-chat").replace(/[\\/:*?"<>\vert{}]+/g, "_")}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); showToast("تم تنزيل ملف TXT"); };  function getProxyUrl() { return (localStorage.getItem(PROXY_URL_STORAGE) \vert{}\vert{} DEFAULT_PROXY_URL \vert{}\vert{} "").trim(); }  function applyLocalization() { const t = tNow(); document.documentElement.lang = t.lang; document.documentElement.dir = t.dir; document.body.classList.toggle("theme-light", uiTheme === "light"); if (newChatBtn) newChatBtn.textContent = t.newChat; if (promptInput) promptInput.placeholder = t.placeholder; if (searchInputEl) searchInputEl.placeholder = t.search; exportPdfBtn.textContent = t.exportPdf; exportTxtBtn.textContent = t.exportTxt; langBtn.textContent = t.langBtn; themeBtn.textContent = t.dark; themeBtn.className = `theme-switch-btn ${uiTheme === "dark" ? "is-dark" : ""}`;
   personaBtn.textContent = voicePersona === "aisha" ? "🎙️ Aisha" : "🎙️ Saif";
   liveBtn.textContent = isLiveMode ? t.liveStop : t.liveStart;
   liveBtn.classList.toggle("live-active", isLiveMode);
@@ -489,6 +447,99 @@ function renderMarkdown(rawText) {
   return { html, codeBlocks };
 }
 
+function extractAndRenderVisualBlocks(container, rawText) {
+  const text = String(rawText || "");
+  const plotMatches = [...text.matchAll(/```plot3d\s*([\s\S]*?)```/gi)];
+  const flowMatches = [...text.matchAll(/```flowchart\s*([\s\S]*?)```/gi)];
+  const starDeltaMatch = /```diagram:star-delta/i.test(text);
+
+  plotMatches.forEach((m) => {
+    let cfg = { title: "3D Surface", range: [-4, 4], mode: "saddle" };
+    try { cfg = { ...cfg, ...JSON.parse(m[1].trim()) }; } catch {}
+    const box = document.createElement("div");
+    box.className = "visual-card";
+    box.innerHTML = `<div class="visual-title">📐 ${escapeHtml(cfg.title || "3D Plot")}</div>`;
+    const plotDiv = document.createElement("div");
+    plotDiv.style.height = "320px";
+    box.appendChild(plotDiv);
+    container.appendChild(box);
+
+    if (typeof window.Plotly === "object" && typeof window.Plotly?.newPlot === "function") {
+      const [minV, maxV] = Array.isArray(cfg.range) && cfg.range.length === 2 ? cfg.range : [-4, 4];
+      const steps = 28;
+      const x = [], y = [], z = [];
+      for (let i = 0; i <= steps; i++) {
+        const xv = minV + ((maxV - minV) * i) / steps;
+        x.push(xv); y.push(xv);
+      }
+      for (let r = 0; r <= steps; r++) {
+        const row = [];
+        for (let c = 0; c <= steps; c++) {
+          const xv = x[c], yv = y[r];
+          const expr = String(cfg.expr || "").toLowerCase();
+          if (expr.includes("ripple") || cfg.mode === "ripple") row.push(Math.sin(Math.sqrt(xv * xv + yv * yv) * 1.6));
+          else if (expr.includes("paraboloid")) row.push((xv * xv + yv * yv) * 0.12);
+          else row.push(Math.sin(xv) * Math.cos(yv));
+        }
+        z.push(row);
+      }
+      window.Plotly.newPlot(plotDiv, [{ x, y, z, type: "surface", colorscale: "Viridis" }], {
+        paper_bgcolor: "transparent", plot_bgcolor: "transparent",
+        margin: { l: 25, r: 25, t: 25, b: 25 },
+        font: { color: "#e3e3e3" }
+      }, { responsive: true, displayModeBar: false });
+    } else {
+      plotDiv.innerHTML = `<p class="md-p">أضف سكريبت Plotly في index.html لتفعيل الرسم 3D التفاعلي.</p>`;
+    }
+  });
+
+  flowMatches.forEach((m) => {
+    const lines = m[1].split("\n").map((l) => l.trim()).filter(Boolean);
+    const card = document.createElement("div");
+    card.className = "visual-card";
+    const h = Math.max(180, lines.length * 78 + 40);
+    let svg = `<svg viewBox="0 0 520 ${h}" width="100%" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)">
+      <defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#a8c7fa"/></marker></defs>`;
+    lines.forEach((line, idx) => {
+      const y = 24 + idx * 78;
+      const clean = line.replace(/^(start|end|process|decision|io)\s*[:\-–>]\s*/i, "");
+      const kind = (line.match(/^(start|end|process|decision|io)/i)?.[1] || "process").toLowerCase();
+      if (kind === "start" || kind === "end") {
+        svg += `<rect x="140" y="${y}" width="240" height="44" rx="22" fill="#1b345c" stroke="#a8c7fa" stroke-width="2"/>`;
+      } else if (kind === "decision") {
+        svg += `<polygon points="260,${y - 4} 395,${y + 22} 260,${y + 48} 125,${y + 22}" fill="#282a2c" stroke="#f59e0b" stroke-width="2"/>`;
+      } else {
+        svg += `<rect x="115" y="${y}" width="290" height="44" rx="8" fill="#1e1f20" stroke="#a8c7fa" stroke-width="1.8"/>`;
+      }
+      svg += `<text x="260" y="${y + 27}" text-anchor="middle" fill="#e3e3e3" font-size="13" font-family="Tahoma,sans-serif">${escapeHtml(clean.slice(0, 44))}</text>`;
+      if (idx < lines.length - 1) {
+        svg += `<line x1="260" y1="${y + 48}" x2="260" y2="${y + 74}" stroke="#a8c7fa" stroke-width="2" marker-end="url(#arr)"/>`;
+      }
+    });
+    svg += `</svg>`;
+    card.innerHTML = `<div class="visual-title">🔀 Flowchart</div>${svg}`;
+    container.appendChild(card);
+  });
+
+  if (starDeltaMatch) {
+    const card = document.createElement("div");
+    card.className = "visual-card";
+    card.innerHTML = `
+      <div class="visual-title">⚡ Star-Delta (نجمة - دلتا)</div>
+      <svg viewBox="0 0 560 220" width="100%" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)">
+        <circle cx="150" cy="110" r="62" fill="none" stroke="#a8c7fa" stroke-width="2"/>
+        <line x1="150" y1="110" x2="150" y2="55" stroke="#e3e3e3" stroke-width="2.5"/>
+        <line x1="150" y1="110" x2="102" y2="142" stroke="#e3e3e3" stroke-width="2.5"/>
+        <line x1="150" y1="110" x2="198" y2="142" stroke="#e3e3e3" stroke-width="2.5"/>
+        <text x="150" y="202" text-anchor="middle" fill="#a8c7fa" font-size="13">Star (بداية - جهد أقل)</text>
+        <polygon points="410,55 352,155 468,155" fill="none" stroke="#34d399" stroke-width="2.5"/>
+        <text x="410" y="202" text-anchor="middle" fill="#34d399" font-size="13">Delta (تشغيل كامل - قدرة 100%)</text>
+      </svg>`;
+    container.appendChild(card);
+  }
+}
+
 function renderHistory() {
   if (!historyListEl) return;
   historyListEl.innerHTML = "";
@@ -550,7 +601,6 @@ function renderWelcome() {
   messagesEl.appendChild(card);
 }
 
-// سحب لفتح محادثة جديدة + أزرار ↑ / ↓
 const pullIndicatorEl = document.createElement("div");
 pullIndicatorEl.className = "pull-new-chat-indicator";
 pullIndicatorEl.textContent = "اسحب لفتح محادثة جديدة";
@@ -678,6 +728,7 @@ function renderMessages() {
       }
       const { html, codeBlocks } = renderMarkdown(m.text);
       div.innerHTML = html;
+      extractAndRenderVisualBlocks(div, m.text);
 
       const actions = document.createElement("div");
       actions.className = "msg-actions";
@@ -753,7 +804,6 @@ function renderAttachmentPreview() {
   if (rmBtn) rmBtn.onclick = () => { pendingAttachment = null; renderAttachmentPreview(); syncComposerSubmitMode(); };
 }
 
-// بانر اللايف + زر الموجة الصوتية
 const liveBannerEl = document.createElement("div");
 liveBannerEl.className = "live-banner hidden";
 const liveBannerText = document.createElement("span");
@@ -823,19 +873,21 @@ async function askGemini(chatMessages) {
   const lastUserText = [...(chatMessages || [])].reverse().find((m) => m.role === "user")?.text || "";
   const activeLang = isLiveMode ? detectSpokenLanguage(lastUserText, uiLang) : uiLang;
   lastDetectedSpeechLang = activeLang;
-  contents.unshift({
-    role: "user",
-    parts: [{ text: activeLang === "en"
-      ? "Reply naturally in English without translating or mentioning voice options."
-      : "تنبيه نظام: إذا طلب المستخدم إنشاء PDF، لا تقل أبداً إنك لا تستطيع أو اطلب نسخه إلى Word؛ اكتب المحتوى منسقاً بوضوح وسيتولى التطبيق إنشاء ملف PDF مباشرة." }]
-  });
+  contents.unshift(
+    { role: "user", parts: [{ text: ENGINEERING_SYSTEM_PROMPT }] },
+    {
+      role: "user",
+      parts: [{ text: activeLang === "en"
+        ? "Reply naturally in English without translating or mentioning voice options."
+        : "تنبيه نظام: إذا طلب المستخدم إنشاء PDF، لا تقل أبداً إنك لا تستطيع أو اطلب نسخه إلى Word؛ اكتب المحتوى منسقاً بوضوح وسيتولى التطبيق إنشاء ملف PDF مباشرة." }]
+    }
+  );
   const res = await fetch(proxyUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents, responseStyle, lang: activeLang, voicePersona }) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
   return data?.text || tNow().noReply;
 }
 
-// فويس مستمر + لايف
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 let recognition = null, isRecording = false, voiceBaseText = "", voiceFinalText = "";
 if (SpeechRecognition) {
@@ -896,7 +948,6 @@ if (voiceBtn) {
   };
 }
 
-// أوامر سريعة + عدّاد + مسودة
 const quickPromptsEl = document.createElement("div");
 quickPromptsEl.className = "quick-prompts";
 [
