@@ -138,7 +138,7 @@ function syncStyleButtons() {
   });
 }
 
-// أزرار الهيدر (اللغة + الدارك + الصوت + اللايف + TXT + PDF)
+// أزرار الهيدر
 const topbarActions = chatTitleEl?.closest(".topbar")?.querySelector(".topbar-actions");
 const langBtn = document.createElement("button");
 langBtn.type = "button";
@@ -328,7 +328,32 @@ function getPdfBlobUrl(titleText, msgs) {
 
 function downloadPdfFile(titleText, msgs) {
   const container = buildPdfElement(titleText, msgs);
-  const fileName = `${cleanForPdf(titleText \vert{}\vert{} "sse-ai-chat").replace(/[\\/:*?"<>\vert{}]+/g, "_")}.pdf`; if (typeof window.html2pdf === "function") { window.html2pdf().set({ margin: [10, 10, 10, 10], filename: fileName, image: { type: "jpeg", quality: 0.96 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" }, jsPDF: { unit: "mm", format: "a4", orientation: "portrait" } }).from(container).save(); return; } const url = getPdfBlobUrl(titleText, msgs); const win = window.open(url, "_blank"); if (win) win.onload = () => win.print(); }  function openPdfPreview(titleText, msgs) { const url = getPdfBlobUrl(titleText, msgs); const win = window.open(url, "_blank"); if (!win) alert("اسمح بفتح النوافذ المنبثقة لفتح معاينة PDF."); }  function appendPdfCardToChat(chat, titleText) { if (!chat) return; const snapshot = chat.messages.filter((m) => m.type !== "pdf").map((m) => ({ role: m.role, text: m.text \vert{}\vert{} "" })); chat.messages.push({ type: "pdf", role: "assistant", title: `${cleanForPdf(titleText || "محادثة SSE AI")}.pdf`, snapshot });
+  const fileName = `${cleanForPdf(titleText || "sse-ai-chat").replace(/[\\/:*?"<>|]+/g, "_")}.pdf`;
+  if (typeof window.html2pdf === "function") {
+    window.html2pdf().set({
+      margin: [10, 10, 10, 10],
+      filename: fileName,
+      image: { type: "jpeg", quality: 0.96 },
+      html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" },
+      jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
+    }).from(container).save();
+    return;
+  }
+  const url = getPdfBlobUrl(titleText, msgs);
+  const win = window.open(url, "_blank");
+  if (win) win.onload = () => win.print();
+}
+
+function openPdfPreview(titleText, msgs) {
+  const url = getPdfBlobUrl(titleText, msgs);
+  const win = window.open(url, "_blank");
+  if (!win) alert("اسمح بفتح النوافذ المنبثقة لفتح معاينة PDF.");
+}
+
+function appendPdfCardToChat(chat, titleText) {
+  if (!chat) return;
+  const snapshot = chat.messages.filter((m) => m.type !== "pdf").map((m) => ({ role: m.role, text: m.text || "" }));
+  chat.messages.push({ type: "pdf", role: "assistant", title: `${cleanForPdf(titleText || "محادثة SSE AI")}.pdf`, snapshot });
 }
 
 exportPdfBtn.onclick = () => {
@@ -350,7 +375,27 @@ exportTxtBtn.onclick = () => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${cleanForPdf(chat.title \vert{}\vert{} "sse-ai-chat").replace(/[\\/:*?"<>\vert{}]+/g, "_")}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); showToast("تم تنزيل ملف TXT"); };  function getProxyUrl() { return (localStorage.getItem(PROXY_URL_STORAGE) \vert{}\vert{} DEFAULT_PROXY_URL \vert{}\vert{} "").trim(); }  function applyLocalization() { const t = tNow(); document.documentElement.lang = t.lang; document.documentElement.dir = t.dir; document.body.classList.toggle("theme-light", uiTheme === "light"); if (newChatBtn) newChatBtn.textContent = t.newChat; if (promptInput) promptInput.placeholder = t.placeholder; exportPdfBtn.textContent = t.exportPdf; exportTxtBtn.textContent = t.exportTxt; langBtn.textContent = t.langBtn; themeBtn.textContent = t.dark; themeBtn.className = `theme-switch-btn ${uiTheme === "dark" ? "is-dark" : ""}`;
+  a.download = `${cleanForPdf(chat.title || "sse-ai-chat").replace(/[\\/:*?"<>|]+/g, "_")}.txt`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast("تم تنزيل ملف TXT");
+};
+
+function getProxyUrl() { return (localStorage.getItem(PROXY_URL_STORAGE) || DEFAULT_PROXY_URL || "").trim(); }
+
+function applyLocalization() {
+  const t = tNow();
+  document.documentElement.lang = t.lang;
+  document.documentElement.dir = t.dir;
+  document.body.classList.toggle("theme-light", uiTheme === "light");
+  if (newChatBtn) newChatBtn.textContent = t.newChat;
+  if (promptInput) promptInput.placeholder = t.placeholder;
+  if (searchInputEl) searchInputEl.placeholder = t.search;
+  exportPdfBtn.textContent = t.exportPdf;
+  exportTxtBtn.textContent = t.exportTxt;
+  langBtn.textContent = t.langBtn;
+  themeBtn.textContent = t.dark;
+  themeBtn.className = `theme-switch-btn ${uiTheme === "dark" ? "is-dark" : ""}`;
   personaBtn.textContent = voicePersona === "aisha" ? "🎙️ Aisha" : "🎙️ Saif";
   liveBtn.textContent = isLiveMode ? t.liveStop : t.liveStart;
   liveBtn.classList.toggle("live-active", isLiveMode);
@@ -803,7 +848,7 @@ if (SpeechRecognition) {
     let interim = "";
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const tr = e.results[i][0]?.transcript || "";
-      if (e.results[i].isFinal) voiceFinalText += `${tr} `; else interim += t;
+      if (e.results[i].isFinal) voiceFinalText += `${tr} `; else interim += tr;
     }
     if (promptInput) {
       promptInput.value = `${voiceBaseText} ${voiceFinalText} ${interim}`.replace(/\s+/g, " ").trim();
@@ -878,4 +923,131 @@ composerMetaEl.className = "composer-meta";
 composerMetaEl.innerHTML = `<span id="wordCountLabel">0 كلمة • 0 حرف</span><button type="button" id="clearDraftBtn" class="draft-clear-btn hidden">مسح المسودة</button>`;
 composerWrapEl?.appendChild(composerMetaEl);
 const wordCountLabel = document.getElementById("wordCountLabel");
-const clearDraftBtn = document
+const clearDraftBtn = document.getElementById("clearDraftBtn");
+
+function syncComposerMeta() {
+  const val = promptInput?.value || "";
+  const words = val.trim() ? val.trim().split(/\s+/).length : 0;
+  if (wordCountLabel) wordCountLabel.textContent = tNow().wordsChars(words, val.length);
+  if (clearDraftBtn) {
+    clearDraftBtn.textContent = tNow().clearDraft;
+    clearDraftBtn.classList.toggle("hidden", !val.length);
+  }
+  try { localStorage.setItem(DRAFT_KEY, val); } catch {}
+}
+if (clearDraftBtn) {
+  clearDraftBtn.onclick = () => {
+    if (!promptInput) return;
+    promptInput.value = "";
+    promptInput.style.height = "auto";
+    syncComposerMeta();
+    syncComposerSubmitMode();
+  };
+}
+
+if (promptInput) {
+  promptInput.addEventListener("input", () => {
+    promptInput.style.height = "auto";
+    promptInput.style.height = `${Math.min(promptInput.scrollHeight, 160)}px`;
+    syncComposerMeta();
+    syncComposerSubmitMode();
+  });
+  promptInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      chatForm?.requestSubmit?.();
+    }
+  });
+}
+
+if (chatForm) {
+  chatForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (isSending) return;
+    if (isRecording && recognition) { isRecording = false; recognition.stop(); voiceBtn?.classList.remove("recording"); if (voiceBtn) voiceBtn.textContent = "🎙️"; }
+    const text = (promptInput?.value || "").trim();
+    if (!text && !pendingAttachment) return;
+    const chat = getActiveChat();
+    if (!chat) return;
+    if (!isIncognito && !chat.messages.length) chat.title = (text || pendingAttachment.name).slice(0, 28);
+    const wantsPdf = /بي\s*دي\s*إف|pdf/i.test(text);
+    chat.messages.push({ role: "user", text: text || "اشرح المرفق.", media: pendingAttachment ? { ...pendingAttachment } : null });
+    if (promptInput) { promptInput.value = ""; promptInput.style.height = "auto"; }
+    pendingAttachment = null;
+    try { localStorage.removeItem(DRAFT_KEY); } catch {}
+    syncComposerMeta();
+    syncComposerSubmitMode();
+    saveChats();
+    setComposerBusy(true);
+    const loading = { role: "assistant", text: tNow().thinking };
+    chat.messages.push(loading);
+    render();
+    try {
+      loading.text = await askGemini(chat.messages.slice(0, -1));
+      if (wantsPdf) appendPdfCardToChat(chat, chat.title);
+    } catch (err) {
+      loading.text = `تعذر الاتصال (${err.message}).`;
+    } finally {
+      setComposerBusy(false);
+    }
+    saveChats();
+    render();
+    promptInput?.focus?.();
+  });
+}
+
+langBtn.onclick = () => { uiLang = uiLang === "ar" ? "en" : "ar"; localStorage.setItem(UI_LANG_KEY, uiLang); lastDetectedSpeechLang = uiLang; render(); };
+themeBtn.onclick = () => { uiTheme = uiTheme === "dark" ? "light" : "dark"; localStorage.setItem(THEME_KEY, uiTheme); applyLocalization(); };
+personaBtn.onclick = () => { voicePersona = voicePersona === "saif" ? "aisha" : "saif"; localStorage.setItem(VOICE_PERSONA_KEY, voicePersona); applyLocalization(); showToast(voicePersona === "aisha" ? "Aisha" : "Saif"); };
+
+if (newChatBtn) newChatBtn.onclick = () => createNewChat(true, false);
+if (incognitoBtn) {
+  incognitoBtn.onclick = () => {
+    isIncognito = !isIncognito;
+    incognitoChat = { id: "incognito", title: tNow().incognito, messages: [] };
+    render();
+    closeMobileSidebar();
+  };
+}
+if (clearAllBtn) {
+  clearAllBtn.onclick = () => {
+    if (!confirm("مسح كل المحادثات؟")) return;
+    chats = [];
+    activeChatId = null;
+    saveChats();
+    createNewChat(true, false);
+  };
+}
+if (menuToggleBtn) menuToggleBtn.onclick = () => sidebarEl?.classList.toggle("open");
+if (mobileMenuBtn) mobileMenuBtn.onclick = () => { sidebarEl?.classList.add("open"); backdropEl?.classList.add("open"); };
+if (backdropEl) backdropEl.onclick = closeMobileSidebar;
+if (settingsMenuBtn) {
+  settingsMenuBtn.onclick = () => {
+    if (proxyInput) proxyInput.value = localStorage.getItem(PROXY_URL_STORAGE) || "";
+    if (apiKeyInput) apiKeyInput.value = localStorage.getItem(API_KEY_STORAGE) || "";
+    settingsModal?.classList.remove("hidden");
+  };
+}
+if (closeSettingsBtn) closeSettingsBtn.onclick = () => settingsModal?.classList.add("hidden");
+if (resetModelCacheBtn) {
+  resetModelCacheBtn.onclick = () => {
+    localStorage.removeItem(MODEL_CACHE_KEY);
+    alert("تم مسح الكاش.");
+  };
+}
+if (saveSettingsBtn) {
+  saveSettingsBtn.onclick = () => {
+    if (proxyInput) localStorage.setItem(PROXY_URL_STORAGE, proxyInput.value.trim());
+    if (apiKeyInput) localStorage.setItem(API_KEY_STORAGE, apiKeyInput.value.trim());
+    settingsModal?.classList.add("hidden");
+    updateStatus();
+  };
+}
+
+createNewChat(true, false);
+const savedDraft = localStorage.getItem(DRAFT_KEY);
+if (savedDraft && promptInput && !promptInput.value) {
+  promptInput.value = savedDraft;
+  promptInput.dispatchEvent(new Event("input"));
+}
+applyLocalization();
