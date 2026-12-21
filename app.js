@@ -568,3 +568,124 @@ resetModelCacheBtn.onclick = () => { localStorage.removeItem(MODEL_CACHE_KEY); a
 saveSettingsBtn.onclick = () => { localStorage.setItem(PROXY_URL_STORAGE, proxyInput.value.trim()); localStorage.setItem(API_KEY_STORAGE, apiKeyInput.value.trim()); settingsModal.classList.add("hidden"); updateStatus(); };
 
 createNewChat(true, false);
+// --- مميزات إضافية: إعادة توليد، قراءة صوتية، PDF لرد واحد، وزر النزول ---
+const scrollBottomBtn = document.createElement("button");
+scrollBottomBtn.type = "button";
+scrollBottomBtn.className = "scroll-bottom-btn hidden";
+scrollBottomBtn.title = "الذهاب لآخر رسالة";
+scrollBottomBtn.textContent = "↓";
+document.querySelector(".chat-area")?.appendChild(scrollBottomBtn);
+
+messagesEl?.addEventListener("scroll", () => {
+  const nearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 140;
+  scrollBottomBtn.classList.toggle("hidden", nearBottom);
+});
+scrollBottomBtn.onclick = () => {
+  messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: "smooth" });
+};
+
+function speakArabicText(text, btn) {
+  if (!("speechSynthesis" in window)) return alert("المتصفح لا يدعم القراءة الصوتية.");
+  if (window.speechSynthesis.speaking) {
+    window.speechSynthesis.cancel();
+    if (btn) btn.textContent = "🔊 استماع";
+    return;
+  }
+  const clean = cleanForPdf(text || "");
+  if (!clean) return;
+  const utter = new SpeechSynthesisUtterance(clean);
+  utter.lang = "ar-EG";
+  utter.onend = () => { if (btn) btn.textContent = "🔊 استماع"; };
+  utter.onerror = () => { if (btn) btn.textContent = "🔊 استماع"; };
+  if (btn) btn.textContent = "⏹️ إيقاف";
+  window.speechSynthesis.speak(utter);
+}
+
+async function regenerateLastAssistantReply() {
+  if (isSending) return;
+  const chat = getActiveChat();
+  if (!chat || !chat.messages.length) return;
+  const lastIdx = chat.messages.length - 1;
+  if (chat.messages[lastIdx].role !== "assistant" || chat.messages[lastIdx].type === "pdf") return;
+
+  const targetMsg = chat.messages[lastIdx];
+  targetMsg.text = "جاري التفكير...";
+  setComposerBusy(true);
+  render();
+  enhanceAssistantMessages();
+
+  try {
+    targetMsg.text = await askGemini(chat.messages.slice(0, lastIdx));
+  } catch (err) {
+    targetMsg.text = `تعذر الاتصال (${err.message}).`;
+  } finally {
+    setComposerBusy(false);
+  }
+  saveChats();
+  render();
+  enhanceAssistantMessages();
+}
+
+function enhanceAssistantMessages() {
+  const chat = getActiveChat();
+  if (!chat) return;
+  const msgNodes = messagesEl.querySelectorAll(".msg.assistant");
+
+  msgNodes.forEach((node, idx) => {
+    const m = chat.messages[idx];
+    if (!m || m.type === "pdf") return;
+
+    if (m.text === "جاري التفكير...") {
+      node.innerHTML = `<div class="typing-dots"><span></span><span></span><span></span></div>`;
+      return;
+    }
+
+    if (node.querySelector(".msg-actions")) return;
+    const actions = document.createElement("div");
+    actions.className = "msg-actions";
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "msg-action-btn";
+    copyBtn.textContent = "نسخ";
+    copyBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(m.text || "");
+        copyBtn.textContent = "تم النسخ";
+        setTimeout(() => (copyBtn.textContent = "نسخ"), 1400);
+      } catch {}
+    };
+
+    const speakBtn = document.createElement("button");
+    speakBtn.type = "button";
+    speakBtn.className = "msg-action-btn";
+    speakBtn.textContent = "🔊 استماع";
+    speakBtn.onclick = () => speakArabicText(m.text, speakBtn);
+
+    const pdfOneBtn = document.createElement("button");
+    pdfOneBtn.type = "button";
+    pdfOneBtn.className = "msg-action-btn";
+    pdfOneBtn.textContent = "📄 PDF";
+    pdfOneBtn.onclick = () => downloadPdfFile(chat.title || "رد SSE AI", [{ role: "assistant", text: m.text }]);
+
+    actions.append(copyBtn, speakBtn, pdfOneBtn);
+
+    if (idx === chat.messages.length - 1) {
+      const regenBtn = document.createElement("button");
+      regenBtn.type = "button";
+      regenBtn.className = "msg-action-btn";
+      regenBtn.textContent = "🔄 إعادة توليد";
+      regenBtn.onclick = regenerateLastAssistantReply;
+      actions.appendChild(regenBtn);
+    }
+
+    node.appendChild(actions);
+  });
+}
+
+const _origRender = render;
+render = function patchedRender() {
+  _origRender();
+  enhanceAssistantMessages();
+};
+enhanceAssistantMessages();
