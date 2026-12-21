@@ -41,6 +41,8 @@ let voicePersona = localStorage.getItem(VOICE_PERSONA_KEY) || "saif";
 let isLiveMode = false;
 let liveSpeaking = false;
 let lastDetectedSpeechLang = uiLang;
+let imageToolMode = null;
+let editSourceImage = null;
 
 const I18N = {
   ar: {
@@ -54,7 +56,12 @@ const I18N = {
     remove: "إزالة", clearDraft: "مسح المسودة",
     wordsChars: (w, c) => `${w} كلمة • ${c} حرف`,
     liveStart: "🔴 لايف", liveStop: "⏹️ إيقاف اللايف", stopBtn: "إيقاف",
-    liveStatus: (p, l) => `وضع مباشر نشط • الصوت: ${p === "aisha" ? "Aisha" : "Saif"} (${l === "en" ? "EN" : "AR"})`
+    liveStatus: (p, l) => `وضع مباشر نشط • الصوت: ${p === "aisha" ? "Aisha" : "Saif"} (${l === "en" ? "EN" : "AR"})`,
+    createImage: "إنشاء صورة", editImage: "تعديل صورة",
+    pickPhoto: "رفع صورة", pickCamera: "تصوير بالكاميرا", pickDoc: "رفع ملف",
+    createImgHint: "اكتب وصف الصورة المطلوبة ثم اضغط إرسال...",
+    editImgHint: "اكتب التعديل المطلوب على الصورة (شيل كذا، حط كذا، غيّر اللبس)...",
+    downloadImg: "⬇️ تحميل الصورة"
   },
   en: {
     dir: "ltr", lang: "en", newChat: "✎ New chat", incognito: "Incognito",
@@ -67,7 +74,12 @@ const I18N = {
     remove: "Remove", clearDraft: "Clear draft",
     wordsChars: (w, c) => `${w} words • ${c} chars`,
     liveStart: "🔴 Live", liveStop: "⏹️ Stop Live", stopBtn: "Stop",
-    liveStatus: (p, l) => `Live active • Voice: ${p === "aisha" ? "Aisha" : "Saif"} (${l === "ar" ? "AR" : "EN"})`
+    liveStatus: (p, l) => `Live active • Voice: ${p === "aisha" ? "Aisha" : "Saif"} (${l === "ar" ? "AR" : "EN"})`,
+    createImage: "Create Image", editImage: "Edit Image",
+    pickPhoto: "Upload Photo", pickCamera: "Camera", pickDoc: "Upload File",
+    createImgHint: "Describe the image to create and press send...",
+    editImgHint: "Describe the edit on the photo (remove, add, change outfit)...",
+    downloadImg: "⬇️ Download Image"
   }
 };
 const tNow = () => I18N[uiLang] || I18N.ar;
@@ -208,7 +220,13 @@ const docInput = document.createElement("input");
 docInput.type = "file";
 docInput.accept = ".pdf,.txt,.md,.csv,.json,application/pdf,text/plain";
 docInput.className = "hidden";
-document.body.append(photoInput, cameraInput, docInput);
+
+const editImageInput = document.createElement("input");
+editImageInput.type = "file";
+editImageInput.accept = "image/jpeg,image/png,image/webp,image/gif";
+editImageInput.className = "hidden";
+
+document.body.append(photoInput, cameraInput, docInput, editImageInput);
 
 if (attachBtn) {
   attachBtn.textContent = "+";
@@ -217,17 +235,74 @@ if (attachBtn) {
 
 const attachMenuEl = document.createElement("div");
 attachMenuEl.className = "attach-popover hidden";
-attachMenuEl.innerHTML = `
-  <button type="button" class="attach-item" data-pick="photo">🖼️ رفع صورة</button>
-  <button type="button" class="attach-item" data-pick="camera">📷 تصوير بالكاميرا</button>
-  <button type="button" class="attach-item" data-pick="doc">📄 رفع ملف</button>
-`;
 composerWrapEl?.appendChild(attachMenuEl);
+
+function renderAttachMenu() {
+  const t = tNow();
+  attachMenuEl.innerHTML = `
+    <button type="button" class="attach-item" data-pick="create-img">🎨 ${t.createImage}</button>
+    <button type="button" class="attach-item" data-pick="edit-img">✂️ ${t.editImage}</button>
+    <button type="button" class="attach-item" data-pick="photo">🖼️ ${t.pickPhoto}</button>
+    <button type="button" class="attach-item" data-pick="camera">📷 ${t.pickCamera}</button>
+    <button type="button" class="attach-item" data-pick="doc">📄 ${t.pickDoc}</button>
+  `;
+  attachMenuEl.querySelectorAll(".attach-item").forEach((btn) => {
+    btn.onclick = () => {
+      attachMenuEl.classList.add("hidden");
+      const pick = btn.dataset.pick;
+      if (pick === "create-img") setImageToolMode("create");
+      if (pick === "edit-img") setImageToolMode("edit");
+      if (pick === "photo") photoInput.click();
+      if (pick === "camera") cameraInput.click();
+      if (pick === "doc") docInput.click();
+    };
+  });
+}
+
+function setImageToolMode(mode) {
+  imageToolMode = mode;
+  if (mode === "edit") {
+    editImageInput.click();
+  } else if (mode === "create") {
+    editSourceImage = null;
+    if (promptInput) promptInput.placeholder = tNow().createImgHint;
+    showToast(tNow().createImage);
+    promptInput?.focus?.();
+  } else {
+    editSourceImage = null;
+    if (promptInput) promptInput.placeholder = tNow().placeholder;
+  }
+}
+
+editImageInput.onchange = () => {
+  const file = editImageInput.files?.[0];
+  editImageInput.value = "";
+  if (!file) { imageToolMode = null; return; }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const dataUrl = String(reader.result || "");
+    editSourceImage = {
+      name: file.name,
+      mimeType: file.type || "image/png",
+      size: file.size,
+      dataUrl,
+      base64: dataUrl.split(",")[1] || ""
+    };
+    pendingAttachment = { ...editSourceImage };
+    renderAttachmentPreview();
+    if (promptInput) promptInput.placeholder = tNow().editImgHint;
+    syncComposerSubmitMode();
+    showToast(tNow().editImage);
+    promptInput?.focus?.();
+  };
+  reader.readAsDataURL(file);
+};
 
 if (attachBtn) {
   attachBtn.onclick = (e) => {
     e.stopPropagation();
     if (isSending) return;
+    renderAttachMenu();
     attachMenuEl.classList.toggle("hidden");
   };
 }
@@ -235,14 +310,6 @@ document.addEventListener("click", (e) => {
   if (!attachMenuEl.contains(e.target) && e.target !== attachBtn) {
     attachMenuEl.classList.add("hidden");
   }
-});
-attachMenuEl.querySelectorAll(".attach-item").forEach((btn) => {
-  btn.onclick = () => {
-    attachMenuEl.classList.add("hidden");
-    if (btn.dataset.pick === "photo") photoInput.click();
-    if (btn.dataset.pick === "camera") cameraInput.click();
-    if (btn.dataset.pick === "doc") docInput.click();
-  };
 });
 
 function handlePickedFile(file) {
@@ -338,17 +405,10 @@ function getPdfBlobUrl(titleText, msgs) {
   const safeTitle = escapeHtml(cleanForPdf(titleText || "SSE AI PDF"));
   const dir = tNow().dir;
   const lang = tNow().lang;
-
   const html =
-    '<!DOCTYPE html><html dir="' + dir + '" lang="' + lang + '"><head>' +
-    '<meta charset="utf-8" />' +
-    '<title>' + safeTitle + '</title>' +
-    '<style>' +
-    'body{margin:0;background:#f1f5f9;font-family:Tahoma,Arial,sans-serif;}' +
-    '.sheet{max-width:820px;margin:20px auto;background:#fff;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.08);}' +
-    '@media print{body{background:#fff;}.sheet{box-shadow:none;margin:0;max-width:none;}}' +
-    '</style></head><body><div class="sheet">' + container.outerHTML + '</div></body></html>';
-
+    '<!DOCTYPE html><html dir="' + dir + '" lang="' + lang + '"><head><meta charset="utf-8" /><title>' + safeTitle + '</title>' +
+    '<style>body{margin:0;background:#f1f5f9;font-family:Tahoma,Arial,sans-serif;}.sheet{max-width:820px;margin:20px auto;background:#fff;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.08);}@media print{body{background:#fff;}.sheet{box-shadow:none;margin:0;max-width:none;}}</style></head>' +
+    '<body><div class="sheet">' + container.outerHTML + '</div></body></html>';
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   return URL.createObjectURL(blob);
 }
@@ -358,8 +418,7 @@ function downloadPdfFile(titleText, msgs) {
   const fileName = `${sanitizeFileName(cleanForPdf(titleText || "sse-ai-chat"))}.pdf`;
   if (typeof window.html2pdf === "function") {
     window.html2pdf().set({
-      margin: [10, 10, 10, 10],
-      filename: fileName,
+      margin: [10, 10, 10, 10], filename: fileName,
       image: { type: "jpeg", quality: 0.96 },
       html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" },
       jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
@@ -416,7 +475,12 @@ function applyLocalization() {
   document.documentElement.dir = t.dir;
   document.body.classList.toggle("theme-light", uiTheme === "light");
   if (newChatBtn) newChatBtn.textContent = t.newChat;
-  if (promptInput) promptInput.placeholder = t.placeholder;
+  if (promptInput) {
+    promptInput.placeholder =
+      imageToolMode === "create" ? t.createImgHint :
+      imageToolMode === "edit" ? t.editImgHint :
+      t.placeholder;
+  }
   if (searchInputEl) searchInputEl.placeholder = t.search;
   exportPdfBtn.textContent = t.exportPdf;
   exportTxtBtn.textContent = t.exportTxt;
@@ -521,179 +585,49 @@ function buildStarDeltaSchematicSvg() {
       <text x="195" y="62" fill="#facc15" font-size="12" font-weight="700">L2</text>
       <text x="255" y="62" fill="#a855f7" font-size="12" font-weight="700">L3</text>
       <text x="305" y="62" fill="#e2e8f0" font-size="12" font-weight="700">N</text>
-
-      <!-- PE & Bus lines -->
       <line x1="76" y1="74" x2="76" y2="425" stroke="#22c55e" stroke-width="2.2" stroke-dasharray="6,5"/>
       <line x1="138" y1="74" x2="138" y2="215" stroke="#f97316" stroke-width="2.5"/>
       <line x1="198" y1="74" x2="198" y2="215" stroke="#facc15" stroke-width="2.5"/>
       <line x1="258" y1="74" x2="258" y2="215" stroke="#a855f7" stroke-width="2.5"/>
-      <line x1="308" y1="74" x2="308" y2="112" stroke="#94a3b8" stroke-width="2"/>
-
-      <!-- Q1 -->
       <text x="28" y="136" fill="#38bdf8" font-size="13" font-weight="700">Q1</text>
-      <line x1="138" y1="115" x2="152" y2="142" stroke="#f97316" stroke-width="2.4"/>
-      <line x1="198" y1="115" x2="212" y2="142" stroke="#facc15" stroke-width="2.4"/>
-      <line x1="258" y1="115" x2="272" y2="142" stroke="#a855f7" stroke-width="2.4"/>
-
-      <!-- KM1 (Main) -->
+      <path d="M138 115 L152 142 M198 115 L212 142 M258 115 L272 142" stroke="#e2e8f0" stroke-width="2.4"/>
       <text x="28" y="226" fill="#38bdf8" font-size="13" font-weight="700">KM1</text>
       <path d="M138 210 L158 246 M198 210 L218 246 M258 210 L278 246" stroke="#e2e8f0" stroke-width="2.4"/>
-      <!-- KM3 (Delta) -->
       <text x="392" y="226" fill="#38bdf8" font-size="13" font-weight="700">KM3</text>
       <path d="M320 210 L340 246 M352 210 L372 246 M384 210 L398 246" stroke="#e2e8f0" stroke-width="2.2" stroke-dasharray="4,3"/>
-
-      <!-- OL -->
       <text x="28" y="294" fill="#38bdf8" font-size="13" font-weight="700">OL</text>
       <rect x="128" y="274" width="20" height="34" fill="none" stroke="#cbd5e1" stroke-width="2"/>
       <rect x="188" y="274" width="20" height="34" fill="none" stroke="#cbd5e1" stroke-width="2"/>
       <rect x="248" y="274" width="20" height="34" fill="none" stroke="#cbd5e1" stroke-width="2"/>
-
-      <!-- Motor M1 -->
       <text x="28" y="378" fill="#38bdf8" font-size="13" font-weight="700">M1</text>
       <rect x="115" y="330" width="175" height="92" rx="6" fill="none" stroke="#64748b" stroke-width="1.6" stroke-dasharray="5,4"/>
       <path d="M138 345 C148 355 128 365 138 375 C148 385 128 395 138 405" fill="none" stroke="#f97316" stroke-width="2.5"/>
       <path d="M198 345 C208 355 188 365 198 375 C208 385 188 395 198 405" fill="none" stroke="#facc15" stroke-width="2.5"/>
       <path d="M258 345 C268 355 248 365 258 375 C268 385 248 395 258 405" fill="none" stroke="#a855f7" stroke-width="2.5"/>
-      <text x="150" y="362" fill="#f97316" font-size="11">U</text>
-      <text x="210" y="362" fill="#facc15" font-size="11">V</text>
-      <text x="270" y="362" fill="#a855f7" font-size="11">W</text>
-
-      <!-- KM2 (Star bridge) -->
       <text x="28" y="486" fill="#38bdf8" font-size="13" font-weight="700">KM2</text>
       <line x1="138" y1="455" x2="258" y2="455" stroke="#38bdf8" stroke-width="2.2"/>
-      <path d="M138 455 L154 486 M198 455 L214 486 M258 455 L274 486" stroke="#e2e8f0" stroke-width="2.2"/>
-      <text x="230" y="512" fill="#94a3b8" font-size="11">Star point</text>
-
-      <!-- Control circuit (Right) -->
       <circle cx="565" cy="48" r="5" fill="#38bdf8"/>
       <text x="576" y="52" fill="#e2e8f0" font-size="12">L1 230 V AC (L1-N)</text>
       <line x1="565" y1="53" x2="565" y2="275" stroke="#38bdf8" stroke-width="2.6"/>
-
-      <text x="515" y="92" fill="#38bdf8" font-size="12" font-weight="700">F1</text>
-      <text x="515" y="138" fill="#38bdf8" font-size="12" font-weight="700">OL</text>
-      <text x="515" y="186" fill="#38bdf8" font-size="12" font-weight="700">S0</text>
-      <text x="515" y="242" fill="#38bdf8" font-size="12" font-weight="700">S1</text>
-      <text x="640" y="242" fill="#38bdf8" font-size="12" font-weight="700">KM1</text>
-
       <line x1="528" y1="275" x2="865" y2="275" stroke="#38bdf8" stroke-width="2.2"/>
-
-      <!-- Coils -->
-      <line x1="565" y1="275" x2="565" y2="395" stroke="#94a3b8" stroke-width="1.8"/>
-      <rect x="540" y="395" width="50" height="36" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/>
-      <text x="565" y="418" text-anchor="middle" fill="#e2e8f0" font-size="12">KM1</text>
-
-      <line x1="665" y1="275" x2="665" y2="395" stroke="#94a3b8" stroke-width="1.8"/>
-      <rect x="640" y="395" width="50" height="36" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/>
-      <text x="665" y="418" text-anchor="middle" fill="#facc15" font-size="12">KT</text>
-
-      <line x1="765" y1="275" x2="765" y2="395" stroke="#94a3b8" stroke-width="1.8"/>
-      <rect x="740" y="395" width="50" height="36" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/>
-      <text x="765" y="418" text-anchor="middle" fill="#38bdf8" font-size="12">KM2</text>
-
-      <line x1="865" y1="275" x2="865" y2="395" stroke="#94a3b8" stroke-width="1.8"/>
-      <rect x="840" y="395" width="50" height="36" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/>
-      <text x="865" y="418" text-anchor="middle" fill="#22c55e" font-size="12">KM3</text>
-
-      <text x="710" y="328" fill="#38bdf8" font-size="11">KT-Y</text>
-      <text x="812" y="328" fill="#22c55e" font-size="11">KT-Δ</text>
-      <text x="710" y="366" fill="#cbd5e1" font-size="11">KM3</text>
-      <text x="812" y="366" fill="#cbd5e1" font-size="11">KM2</text>
-
+      <rect x="540" y="395" width="50" height="36" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/><text x="565" y="418" text-anchor="middle" fill="#e2e8f0" font-size="12">KM1</text>
+      <rect x="640" y="395" width="50" height="36" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/><text x="665" y="418" text-anchor="middle" fill="#facc15" font-size="12">KT</text>
+      <rect x="740" y="395" width="50" height="36" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/><text x="765" y="418" text-anchor="middle" fill="#38bdf8" font-size="12">KM2</text>
+      <rect x="840" y="395" width="50" height="36" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/><text x="865" y="418" text-anchor="middle" fill="#22c55e" font-size="12">KM3</text>
       <line x1="528" y1="452" x2="865" y2="452" stroke="#94a3b8" stroke-width="2"/>
-      <text x="502" y="456" fill="#e2e8f0" font-size="12" font-weight="700">N</text>
-
-      <!-- Status Pills -->
-      <rect x="515" y="485" width="118" height="36" rx="18" fill="#0f172a" stroke="#e2e8f0" stroke-width="1.6"/>
-      <text x="574" y="508" text-anchor="middle" fill="#e2e8f0" font-size="12" font-weight="700">KM1 MAIN</text>
-      <rect x="688" y="485" width="118" height="36" rx="18" fill="#0f172a" stroke="#e2e8f0" stroke-width="1.6"/>
-      <text x="747" y="508" text-anchor="middle" fill="#38bdf8" font-size="12" font-weight="700">KM2 STAR</text>
-      <rect x="812" y="485" width="96" height="36" rx="18" fill="#0f172a" stroke="#e2e8f0" stroke-width="1.6"/>
-      <text x="860" y="508" text-anchor="middle" fill="#22c55e" font-size="12" font-weight="700">KM3 DELTA</text>
     </svg>
   `;
 }
 
 function extractAndRenderVisualBlocks(container, rawText) {
   const text = String(rawText || "");
-  const plotMatches = [...text.matchAll(/```plot3d\s*([\s\S]*?)```/gi)];
-  const flowMatches = [...text.matchAll(/```flowchart\s*([\s\S]*?)```/gi)];
-  const starDeltaMatch =
-    text.toLowerCase().includes("diagram:star-delta") ||
-    /star[\s-]*delta|نجمة[\s-]*دلتا|km1.*km2.*km3/i.test(text);
-
-  plotMatches.forEach((m) => {
-    let cfg = { title: "3D Surface", range: [-4, 4], mode: "saddle" };
-    try { cfg = { ...cfg, ...JSON.parse(m[1].trim()) }; } catch {}
-    const box = document.createElement("div");
-    box.className = "visual-card";
-    box.innerHTML = `<div class="visual-title">📐 ${escapeHtml(cfg.title || "3D Plot")}</div>`;
-    const plotDiv = document.createElement("div");
-    plotDiv.style.height = "320px";
-    box.appendChild(plotDiv);
-    container.appendChild(box);
-
-    if (typeof window.Plotly === "object" && typeof window.Plotly?.newPlot === "function") {
-      const [minV, maxV] = Array.isArray(cfg.range) && cfg.range.length === 2 ? cfg.range : [-4, 4];
-      const steps = 28;
-      const x = [], y = [], z = [];
-      for (let i = 0; i <= steps; i++) {
-        const xv = minV + ((maxV - minV) * i) / steps;
-        x.push(xv); y.push(xv);
-      }
-      for (let r = 0; r <= steps; r++) {
-        const row = [];
-        for (let c = 0; c <= steps; c++) {
-          const xv = x[c], yv = y[r];
-          const expr = String(cfg.expr || "").toLowerCase();
-          if (expr.includes("ripple") || cfg.mode === "ripple") row.push(Math.sin(Math.sqrt(xv * xv + yv * yv) * 1.6));
-          else if (expr.includes("paraboloid")) row.push((xv * xv + yv * yv) * 0.12);
-          else row.push(Math.sin(xv) * Math.cos(yv));
-        }
-        z.push(row);
-      }
-      window.Plotly.newPlot(plotDiv, [{ x, y, z, type: "surface", colorscale: "Viridis" }], {
-        paper_bgcolor: "transparent", plot_bgcolor: "transparent",
-        margin: { l: 25, r: 25, t: 25, b: 25 },
-        font: { color: "#e3e3e3" }
-      }, { responsive: true, displayModeBar: false });
-    }
-  });
-
+  const starDeltaMatch = text.toLowerCase().includes("diagram:star-delta");
   if (starDeltaMatch) {
     const card = document.createElement("div");
     card.className = "visual-card";
     card.innerHTML = `<div class="visual-title">⚡ Star-Delta Power & Control Schematic</div>${buildStarDeltaSchematicSvg()}`;
     container.appendChild(card);
   }
-
-  flowMatches.forEach((m) => {
-    const lines = m[1]
-      .split("\n")
-      .map((l) => l.trim())
-      .filter((l) => l && !l.includes("-->") && !l.startsWith("subgraph") && l !== "end");
-    if (!lines.length) return;
-    const card = document.createElement("div");
-    card.className = "visual-card";
-    const h = Math.max(160, lines.length * 72 + 36);
-    let svg = `<svg viewBox="0 0 560 ${h}" width="100%" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)">`;
-    lines.forEach((line, idx) => {
-      const y = 22 + idx * 72;
-      const clean = line
-        .replace(/^(start|end|process|decision|io)\s*[:\-–>]\s*/i, "")
-        .replace(/\[[^\]]*\]/g, "")
-        .replace(/node_/gi, "")
-        .split("_").join(" ")
-        .trim();
-      svg += `<rect x="70" y="${y}" width="420" height="42" rx="10" fill="#172033" stroke="#60a5fa" stroke-width="1.6"/>`;
-      svg += `<text x="280" y="${y + 26}" text-anchor="middle" fill="#e2e8f0" font-size="13" font-family="Tahoma,sans-serif">${escapeHtml(clean.slice(0, 52))}</text>`;
-      if (idx < lines.length - 1) {
-        svg += `<line x1="280" y1="${y + 42}" x2="280" y2="${y + 68}" stroke="#60a5fa" stroke-width="2"/>`;
-      }
-    });
-    svg += `</svg>`;
-    card.innerHTML = `<div class="visual-title">🔀 Flowchart</div>${svg}`;
-    container.appendChild(card);
-  });
 }
 
 function renderHistory() {
@@ -749,8 +683,8 @@ function renderWelcome() {
   if (!messagesEl) return;
   const card = document.createElement("div");
   card.className = "welcome-card";
-  card.innerHTML = `<h2>SSE AI</h2><p style="color:var(--muted)">اختر الأسلوب بالأعلى، اضغط + لإرفاق صورة/كاميرا/ملف، أو صدّر المحادثة PDF.</p>
-    <div class="chips"><button type="button" class="chip" data-q="ارسم دائرة Star-Delta باور وكنترول">دائرة Star-Delta</button><button type="button" class="chip" data-q="من هو مروان سري">مروان سري</button></div>`;
+  card.innerHTML = `<h2>SSE AI</h2><p style="color:var(--muted)">اختر الأسلوب بالأعلى، اضغط + لإنشاء صورة أو تعديل صورة أو إرفاق ملف.</p>
+    <div class="chips"><button type="button" class="chip" data-q="اعمل لي صورة واحد واقف وواحد قاعد على كنبة وقدامه لابتوب">إنشاء صورة</button><button type="button" class="chip" data-q="من هو مروان سري">مروان سري</button></div>`;
   card.querySelectorAll(".chip").forEach((chip) => {
     chip.onclick = () => { if (!isSending && promptInput) { promptInput.value = chip.dataset.q; chatForm?.requestSubmit(); } };
   });
@@ -886,6 +820,25 @@ function renderMessages() {
       div.innerHTML = html;
       extractAndRenderVisualBlocks(div, m.text);
 
+      if (m.generatedImage) {
+        const wrap = document.createElement("div");
+        wrap.className = "msg-media";
+        wrap.style.marginTop = "8px";
+        const img = document.createElement("img");
+        img.src = m.generatedImage;
+        img.style.maxWidth = "100%";
+        img.style.borderRadius = "12px";
+        const dl = document.createElement("a");
+        dl.href = m.generatedImage;
+        dl.download = "sse-ai-image.png";
+        dl.className = "msg-action-btn";
+        dl.style.display = "inline-block";
+        dl.style.marginTop = "8px";
+        dl.textContent = t.downloadImg;
+        wrap.append(img, dl);
+        div.appendChild(wrap);
+      }
+
       const actions = document.createElement("div");
       actions.className = "msg-actions";
 
@@ -957,7 +910,13 @@ function renderAttachmentPreview() {
   attachmentPreviewEl.classList.remove("hidden");
   attachmentPreviewEl.innerHTML = `<div class="attachment-info"><span>📎 ${escapeHtml(pendingAttachment.name)}</span></div><button type="button" id="removeAttachBtn" class="remove-attach-btn">${tNow().remove}</button>`;
   const rmBtn = document.getElementById("removeAttachBtn");
-  if (rmBtn) rmBtn.onclick = () => { pendingAttachment = null; renderAttachmentPreview(); syncComposerSubmitMode(); };
+  if (rmBtn) rmBtn.onclick = () => {
+    pendingAttachment = null;
+    editSourceImage = null;
+    if (imageToolMode === "edit") setImageToolMode(null);
+    renderAttachmentPreview();
+    syncComposerSubmitMode();
+  };
 }
 
 const liveBannerEl = document.createElement("div");
@@ -1042,6 +1001,26 @@ async function askGemini(chatMessages) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
   return data?.text || tNow().noReply;
+}
+
+async function requestGeneratedImage(promptText, sourceImg = null) {
+  const proxyUrl = getProxyUrl();
+  if (!proxyUrl) throw new Error("أضف رابط البروكسي من الإعدادات.");
+  const res = await fetch(proxyUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      mode: sourceImg ? "edit-image" : "image",
+      prompt: promptText,
+      sourceImage: sourceImg ? { mimeType: sourceImg.mimeType, base64: sourceImg.base64 } : null
+    })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+  return {
+    dataUrl: `data:${data.mimeType || "image/png"};base64,${data.base64}`,
+    text: data.text || ""
+  };
 }
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1178,6 +1157,10 @@ if (chatForm) {
     if (!chat) return;
     if (!isIncognito && !chat.messages.length) chat.title = (text || pendingAttachment.name).slice(0, 28);
     const wantsPdf = text.toLowerCase().includes("pdf") || text.includes("بي دي إف");
+    const isEditRequest = imageToolMode === "edit" && (editSourceImage || pendingAttachment?.mimeType?.startsWith("image/"));
+    const isCreateRequest = imageToolMode === "create" || /^(انشئ|أنشئ|اعمل|ارسم)\s*(لي\s*)?صورة/i.test(text);
+    const srcImg = isEditRequest ? (editSourceImage || pendingAttachment) : null;
+
     chat.messages.push({ role: "user", text: text || "اشرح المرفق.", media: pendingAttachment ? { ...pendingAttachment } : null });
     if (promptInput) { promptInput.value = ""; promptInput.style.height = "auto"; }
     pendingAttachment = null;
@@ -1190,11 +1173,19 @@ if (chatForm) {
     chat.messages.push(loading);
     render();
     try {
-      loading.text = await askGemini(chat.messages.slice(0, -1));
+      if (isEditRequest || isCreateRequest) {
+        const imgRes = await requestGeneratedImage(text || "حسّن الصورة", srcImg);
+        loading.text = imgRes.text || (isEditRequest ? "تم تعديل الصورة." : "تم إنشاء الصورة.");
+        loading.generatedImage = imgRes.dataUrl;
+      } else {
+        loading.text = await askGemini(chat.messages.slice(0, -1));
+      }
       if (wantsPdf) appendPdfCardToChat(chat, chat.title);
     } catch (err) {
       loading.text = `تعذر الاتصال (${err.message}).`;
     } finally {
+      imageToolMode = null;
+      editSourceImage = null;
       setComposerBusy(false);
     }
     saveChats();
