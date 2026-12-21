@@ -20,6 +20,7 @@ const ENGINEERING_SYSTEM_PROMPT = `
 3. عند طلب رسم Flowchart: اكتب كتلة \`\`\`flowchart ثم عرّف العقد بوضوح (start/end بيضاوي، process مستطيل، decision معين، io متوازي أضلاع) والأسهم، ليرسمها التطبيق كـ SVG واضح.
 4. عند طلب رسم Star-Delta (نجمة-دلتا): اكتب كتلة \`\`\`diagram:star-delta مع شرح دوائر القوى والتحكم والتوقيت الزمني ونقاط الأمان (Interlock).
 5. عند طلب رسم 3D plot: اكتب كتلة \`\`\`plot3d بصيغة JSON مثل {"title":"z = sin(x)*cos(y)","expr":"sin(x)*cos(y)","range":[-5,5]} ليرسمها التطبيق 3D تفاعلياً، وأرفق كود MATLAB/Python مكافئ عند الحاجة.
+6. عند طلب رسم Ladder Logic: اكتب كتلة \`\`\`ladder مع وصف كل rung بوضوح.
 `;
 
 function safeParse(raw, fallback) {
@@ -46,7 +47,7 @@ const I18N = {
   ar: {
     dir: "rtl", lang: "ar", newChat: "✎ محادثة جديدة", incognito: "محادثة مخفية",
     search: "ابحث في المحادثات...", placeholder: "اسأل SSE AI...",
-    exportPdf: "تصدير PDF", exportTxt: "TXT", dark: "🌙 دارك", langBtn: "EN",
+    exportPdf: "تصدير PDF", exportTxt: "TXT", dark: "🌙 DARK", langBtn: "EN",
     ready: "جاهز تلقائياً", sending: "جاري الإرسال...", needsSetup: "يحتاج إعداد",
     thinking: "جاري التفكير...", noReply: "لم أتمكن من استخراج رد.",
     copy: "نسخ", copied: "تم النسخ", listen: "🔊 استماع", stopListen: "⏹️ إيقاف",
@@ -59,7 +60,7 @@ const I18N = {
   en: {
     dir: "ltr", lang: "en", newChat: "✎ New chat", incognito: "Incognito",
     search: "Search chats...", placeholder: "Ask SSE AI...",
-    exportPdf: "Export PDF", exportTxt: "TXT", dark: "🌙 Dark", langBtn: "عربي",
+    exportPdf: "Export PDF", exportTxt: "TXT", dark: "🌙 DARK", langBtn: "عربي",
     ready: "Ready", sending: "Sending...", needsSetup: "Setup needed",
     thinking: "Thinking...", noReply: "Could not extract a reply.",
     copy: "Copy", copied: "Copied", listen: "🔊 Listen", stopListen: "⏹️ Stop",
@@ -160,7 +161,7 @@ langBtn.textContent = "EN";
 const themeBtn = document.createElement("button");
 themeBtn.type = "button";
 themeBtn.className = "theme-switch-btn is-dark";
-themeBtn.textContent = "🌙 دارك";
+themeBtn.textContent = "🌙 DARK";
 
 const personaBtn = document.createElement("button");
 personaBtn.type = "button";
@@ -491,6 +492,8 @@ function renderMarkdown(rawText) {
       continue;
     }
     if (!trimmed) { closeList(); continue; }
+    const hm = trimmed.match(/^#{1,6}\s*(.*)$/);
+    if (hm) { closeList(); html += `<h4 class="md-h">${formatInline(hm[1])}</h4>`; continue; }
     const lm = trimmed.match(/^[-*]\s+(.*)$/);
     if (lm) { if (!inList) { html += '<ul class="md-list">'; inList = true; } html += `<li>${formatInline(lm[1])}</li>`; continue; }
     closeList();
@@ -504,6 +507,7 @@ function extractAndRenderVisualBlocks(container, rawText) {
   const text = String(rawText || "");
   const plotMatches = [...text.matchAll(/```plot3d\s*([\s\S]*?)```/gi)];
   const flowMatches = [...text.matchAll(/```flowchart\s*([\s\S]*?)```/gi)];
+  const ladderMatches = [...text.matchAll(/```(?:diagram:ladder|ladder)\s*([\s\S]*?)```/gi)];
   const starDeltaMatch = text.toLowerCase().includes("diagram:star-delta");
 
   plotMatches.forEach((m) => {
@@ -572,6 +576,25 @@ function extractAndRenderVisualBlocks(container, rawText) {
     });
     svg += `</svg>`;
     card.innerHTML = `<div class="visual-title">🔀 Flowchart</div>${svg}`;
+    container.appendChild(card);
+  });
+
+  ladderMatches.forEach((m) => {
+    const rungs = m[1].split("\n").map((l) => l.trim()).filter(Boolean);
+    const card = document.createElement("div");
+    card.className = "visual-card";
+    const h = Math.max(150, rungs.length * 64 + 44);
+    let svg = `<svg viewBox="0 0 600 ${h}" width="100%" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)">
+      <line x1="40" y1="18" x2="40" y2="${h - 16}" stroke="#a8c7fa" stroke-width="4"/>
+      <line x1="560" y1="18" x2="560" y2="${h - 16}" stroke="#34d399" stroke-width="4"/>`;
+    rungs.forEach((rung, i) => {
+      const y = 42 + i * 64;
+      svg += `<line x1="40" y1="${y}" x2="560" y2="${y}" stroke="#e3e3e3" stroke-width="2"/>`;
+      svg += `<rect x="78" y="${y - 18}" width="444" height="34" rx="6" fill="#18191c" stroke="#60a5fa" stroke-width="1.4"/>`;
+      svg += `<text x="300" y="${y + 4}" text-anchor="middle" fill="#e5e7eb" font-size="12.5" font-family="Consolas,monospace">${escapeHtml(rung.slice(0, 62))}</text>`;
+    });
+    svg += `</svg>`;
+    card.innerHTML = `<div class="visual-title">🪜 Ladder Logic Diagram</div>${svg}`;
     container.appendChild(card);
   });
 
