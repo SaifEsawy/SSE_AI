@@ -689,3 +689,136 @@ render = function patchedRender() {
   enhanceAssistantMessages();
 };
 enhanceAssistantMessages();
+// --- مميزات الكتابة: مسودة تلقائية، اقتراحات سريعة، عدّاد، بحث سجل، وتعديل آخر رسالة ---
+const DRAFT_KEY = "sse_ai_draft_v1";
+
+// 1. بحث سريع في سجل المحادثات
+const searchInputEl = document.createElement("input");
+searchInputEl.type = "search";
+searchInputEl.className = "history-search";
+searchInputEl.placeholder = "ابحث في المحادثات...";
+historyListEl?.parentElement?.insertBefore(searchInputEl, historyListEl);
+
+const _origRenderHistory = renderHistory;
+renderHistory = function patchedRenderHistory() {
+  _origRenderHistory();
+  const q = (searchInputEl.value || "").trim().toLowerCase();
+  if (!q) return;
+  historyListEl.querySelectorAll(".history-row").forEach((row) => {
+    const title = row.querySelector(".history-title")?.textContent?.toLowerCase() || "";
+    row.classList.toggle("hidden", !title.includes(q));
+  });
+};
+searchInputEl.addEventListener("input", renderHistory);
+
+// 2. أزرار أوامر سريعة + عدّاد كلمات ومسح مسودة
+const quickPromptsEl = document.createElement("div");
+quickPromptsEl.className = "quick-prompts";
+const QUICK_ACTIONS = [
+  { label: "لخّص", prefix: "لخّص الكلام ده في نقاط واضحة:\n" },
+  { label: "صحّح الكود", prefix: "راجع الكود ده وصحّح أي أخطاء مع الشرح:\n" },
+  { label: "حوّل لجدول", prefix: "رتّب المعلومات دي في جدول منظم:\n" },
+  { label: "اشرح ببساطة", prefix: "اشرح ده بأسلوب بسيط ومباشر:\n" }
+];
+QUICK_ACTIONS.forEach((act) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "quick-prompt-btn";
+  b.textContent = act.label;
+  b.onclick = () => {
+    const cur = promptInput.value.trim();
+    promptInput.value = cur ? `${act.prefix}${cur}` : act.prefix;
+    promptInput.dispatchEvent(new Event("input"));
+    promptInput.focus();
+  };
+  quickPromptsEl.appendChild(b);
+});
+composerWrapEl?.insertBefore(quickPromptsEl, chatForm);
+
+const composerMetaEl = document.createElement("div");
+composerMetaEl.className = "composer-meta";
+composerMetaEl.innerHTML = `<span id="wordCountLabel">0 كلمة</span><button type="button" id="clearDraftBtn" class="draft-clear-btn hidden">مسح المسودة</button>`;
+composerWrapEl?.appendChild(composerMetaEl);
+
+const wordCountLabel = document.getElementById("wordCountLabel");
+const clearDraftBtn = document.getElementById("clearDraftBtn");
+
+function syncComposerMeta() {
+  const val = promptInput.value || "";
+  const words = val.trim() ? val.trim().split(/\s+/).length : 0;
+  wordCountLabel.textContent = `${words} كلمة • ${val.length} حرف`;
+  clearDraftBtn.classList.toggle("hidden", !val.length);
+  try { localStorage.setItem(DRAFT_KEY, val); } catch {}
+}
+
+clearDraftBtn.onclick = () => {
+  promptInput.value = "";
+  promptInput.style.height = "auto";
+  syncComposerMeta();
+};
+
+const savedDraft = localStorage.getItem(DRAFT_KEY);
+if (savedDraft && !promptInput.value) {
+  promptInput.value = savedDraft;
+  promptInput.dispatchEvent(new Event("input"));
+}
+syncComposerMeta();
+
+promptInput.addEventListener("input", syncComposerMeta);
+chatForm.addEventListener("submit", () => {
+  try { localStorage.removeItem(DRAFT_KEY); } catch {}
+  setTimeout(syncComposerMeta, 0);
+});
+
+// 3. زر تعديل آخر رسالة للمستخدم وإعادة إرسالها
+const _origEnhance = enhanceAssistantMessages;
+enhanceAssistantMessages = function patchedEnhance() {
+  _origEnhance();
+  const chat = getActiveChat();
+  if (!chat || !chat.messages.length) return;
+
+  let lastUserIdx = -1;
+  for (let i = chat.messages.length - 1; i >= 0; i--) {
+    if (chat.messages[i].role === "user" && chat.messages[i].type !== "pdf") {
+      lastUserIdx = i;
+      break;
+    }
+  }
+  if (lastUserIdx === -1) return;
+
+  const userNodes = messagesEl.querySelectorAll(".msg.user");
+  const lastNode = userNodes[userNodes.length - 1];
+  if (!lastNode || lastNode.querySelector(".edit-user-btn")) return;
+
+  const editBtn = document.createElement("button");
+  editBtn.type = "button";
+  editBtn.className = "msg-action-btn edit-user-btn";
+  editBtn.style.marginTop = "8px";
+  editBtn.textContent = "✏️ تعديل وإعادة إرسال";
+  editBtn.onclick = async () => {
+    if (isSending) return;
+    const msgObj = chat.messages[lastUserIdx];
+    const nextText = prompt("عدّل الرسالة:", msgObj.text || "");
+    if (nextText === null || !nextText.trim()) return;
+
+    msgObj.text = nextText.trim();
+    chat.messages = chat.messages.slice(0, lastUserIdx + 1);
+    const loadingMsg = { role: "assistant", text: "جاري التفكير..." };
+    chat.messages.push(loadingMsg);
+    saveChats();
+    setComposerBusy(true);
+    render();
+
+    try {
+      loadingMsg.text = await askGemini(chat.messages.slice(0, -1));
+    } catch (err) {
+      loadingMsg.text = `تعذر الاتصال (${err.message}).`;
+    } finally {
+      setComposerBusy(false);
+    }
+    saveChats();
+    render();
+  };
+  lastNode.appendChild(editBtn);
+};
+enhanceAssistantMessages();
