@@ -272,14 +272,18 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+const FORBIDDEN_FILE_CHARS = new Set(["\\", "/", ":", "*", "?", '"', "<", ">", "|"]);
 function sanitizeFileName(raw) {
-  return String(raw || "sse-ai-chat").split(/[\\/:*?"<>|]/).join("_").trim() || "sse-ai-chat";
+  const cleaned = Array.from(String(raw || "sse-ai-chat"))
+    .map((ch) => (FORBIDDEN_FILE_CHARS.has(ch) ? "_" : ch))
+    .join("")
+    .trim();
+  return cleaned || "sse-ai-chat";
 }
 
 function cleanForPdf(rawText) {
   return String(rawText || "")
-    .replace(/```[a-zA-Z0-9_+-]*\n?/g, "")
-    .replace(/```/g, "")
+    .split("```").join("")
     .replace(/^#{1,6}\s*/gm, "")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/\*([^*]+)\*/g, "$1")
@@ -297,7 +301,7 @@ function buildPdfElement(titleText, msgs) {
     .filter((m) => m.type !== "pdf")
     .map((m) => {
       const roleLabel = m.role === "assistant" ? "SSE AI" : (uiLang === "en" ? "You" : "أنت");
-      const body = escapeHtml(cleanForPdf(m.text || "")).replace(/\n/g, "<br>");
+      const body = escapeHtml(cleanForPdf(m.text || "")).split("\n").join("<br>");
       return `
         <div style="margin-bottom:12px;padding:12px;border:1px solid #d4d4d8;border-radius:10px;page-break-inside:avoid;">
           <div style="font-weight:700;margin-bottom:6px;color:#1d4ed8;">${roleLabel}</div>
@@ -342,7 +346,32 @@ function getPdfBlobUrl(titleText, msgs) {
 
 function downloadPdfFile(titleText, msgs) {
   const container = buildPdfElement(titleText, msgs);
-  const fileName = `${sanitizeFileName(cleanForPdf(titleText \vert{}\vert{} "sse-ai-chat"))}.pdf`; if (typeof window.html2pdf === "function") { window.html2pdf().set({ margin: [10, 10, 10, 10], filename: fileName, image: { type: "jpeg", quality: 0.96 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" }, jsPDF: { unit: "mm", format: "a4", orientation: "portrait" } }).from(container).save(); return; } const url = getPdfBlobUrl(titleText, msgs); const win = window.open(url, "_blank"); if (win) win.onload = () => win.print(); }  function openPdfPreview(titleText, msgs) { const url = getPdfBlobUrl(titleText, msgs); const win = window.open(url, "_blank"); if (!win) alert("اسمح بفتح النوافذ المنبثقة لفتح معاينة PDF."); }  function appendPdfCardToChat(chat, titleText) { if (!chat) return; const snapshot = chat.messages.filter((m) => m.type !== "pdf").map((m) => ({ role: m.role, text: m.text \vert{}\vert{} "" })); chat.messages.push({ type: "pdf", role: "assistant", title: `${cleanForPdf(titleText || "محادثة SSE AI")}.pdf`, snapshot });
+  const fileName = `${sanitizeFileName(cleanForPdf(titleText || "sse-ai-chat"))}.pdf`;
+  if (typeof window.html2pdf === "function") {
+    window.html2pdf().set({
+      margin: [10, 10, 10, 10],
+      filename: fileName,
+      image: { type: "jpeg", quality: 0.96 },
+      html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" },
+      jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
+    }).from(container).save();
+    return;
+  }
+  const url = getPdfBlobUrl(titleText, msgs);
+  const win = window.open(url, "_blank");
+  if (win) win.onload = () => win.print();
+}
+
+function openPdfPreview(titleText, msgs) {
+  const url = getPdfBlobUrl(titleText, msgs);
+  const win = window.open(url, "_blank");
+  if (!win) alert("اسمح بفتح النوافذ المنبثقة لفتح معاينة PDF.");
+}
+
+function appendPdfCardToChat(chat, titleText) {
+  if (!chat) return;
+  const snapshot = chat.messages.filter((m) => m.type !== "pdf").map((m) => ({ role: m.role, text: m.text || "" }));
+  chat.messages.push({ type: "pdf", role: "assistant", title: `${cleanForPdf(titleText || "محادثة SSE AI")}.pdf`, snapshot });
 }
 
 exportPdfBtn.onclick = () => {
@@ -364,7 +393,27 @@ exportTxtBtn.onclick = () => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${sanitizeFileName(cleanForPdf(chat.title \vert{}\vert{} "sse-ai-chat"))}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); showToast("تم تنزيل ملف TXT"); };  function getProxyUrl() { return (localStorage.getItem(PROXY_URL_STORAGE) \vert{}\vert{} DEFAULT_PROXY_URL \vert{}\vert{} "").trim(); }  function applyLocalization() { const t = tNow(); document.documentElement.lang = t.lang; document.documentElement.dir = t.dir; document.body.classList.toggle("theme-light", uiTheme === "light"); if (newChatBtn) newChatBtn.textContent = t.newChat; if (promptInput) promptInput.placeholder = t.placeholder; if (searchInputEl) searchInputEl.placeholder = t.search; exportPdfBtn.textContent = t.exportPdf; exportTxtBtn.textContent = t.exportTxt; langBtn.textContent = t.langBtn; themeBtn.textContent = t.dark; themeBtn.className = `theme-switch-btn ${uiTheme === "dark" ? "is-dark" : ""}`;
+  a.download = `${sanitizeFileName(cleanForPdf(chat.title || "sse-ai-chat"))}.txt`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast("تم تنزيل ملف TXT");
+};
+
+function getProxyUrl() { return (localStorage.getItem(PROXY_URL_STORAGE) || DEFAULT_PROXY_URL || "").trim(); }
+
+function applyLocalization() {
+  const t = tNow();
+  document.documentElement.lang = t.lang;
+  document.documentElement.dir = t.dir;
+  document.body.classList.toggle("theme-light", uiTheme === "light");
+  if (newChatBtn) newChatBtn.textContent = t.newChat;
+  if (promptInput) promptInput.placeholder = t.placeholder;
+  if (searchInputEl) searchInputEl.placeholder = t.search;
+  exportPdfBtn.textContent = t.exportPdf;
+  exportTxtBtn.textContent = t.exportTxt;
+  langBtn.textContent = t.langBtn;
+  themeBtn.textContent = t.dark;
+  themeBtn.className = `theme-switch-btn ${uiTheme === "dark" ? "is-dark" : ""}`;
   personaBtn.textContent = voicePersona === "aisha" ? "🎙️ Aisha" : "🎙️ Saif";
   liveBtn.textContent = isLiveMode ? t.liveStop : t.liveStart;
   liveBtn.classList.toggle("live-active", isLiveMode);
@@ -423,7 +472,7 @@ function formatInline(text) {
 }
 
 function renderMarkdown(rawText) {
-  const normalized = String(rawText || "").replace(/\r\n/g, "\n");
+  const normalized = String(rawText || "").split("\r\n").join("\n");
   const codeBlocks = [];
   const placeholderText = normalized.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
     const idx = codeBlocks.length;
@@ -455,7 +504,7 @@ function extractAndRenderVisualBlocks(container, rawText) {
   const text = String(rawText || "");
   const plotMatches = [...text.matchAll(/```plot3d\s*([\s\S]*?)```/gi)];
   const flowMatches = [...text.matchAll(/```flowchart\s*([\s\S]*?)```/gi)];
-  const starDeltaMatch = /```diagram:star-delta/i.test(text);
+  const starDeltaMatch = text.toLowerCase().includes("diagram:star-delta");
 
   plotMatches.forEach((m) => {
     let cfg = { title: "3D Surface", range: [-4, 4], mode: "saddle" };
@@ -907,7 +956,7 @@ if (SpeechRecognition) {
       if (e.results[i].isFinal) voiceFinalText += `${tr} `; else interim += tr;
     }
     if (promptInput) {
-      promptInput.value = `${voiceBaseText} ${voiceFinalText} ${interim}`.replace(/\s+/g, " ").trim();
+      promptInput.value = `${voiceBaseText} ${voiceFinalText} ${interim}`.split(/\s+/).join(" ").trim();
       promptInput.dispatchEvent(new Event("input"));
     }
     syncComposerSubmitMode();
@@ -1025,7 +1074,7 @@ if (chatForm) {
     const chat = getActiveChat();
     if (!chat) return;
     if (!isIncognito && !chat.messages.length) chat.title = (text || pendingAttachment.name).slice(0, 28);
-    const wantsPdf = /بي\s*دي\s*إف|pdf/i.test(text);
+    const wantsPdf = text.toLowerCase().includes("pdf") || text.includes("بي دي إف");
     chat.messages.push({ role: "user", text: text || "اشرح المرفق.", media: pendingAttachment ? { ...pendingAttachment } : null });
     if (promptInput) { promptInput.value = ""; promptInput.style.height = "auto"; }
     pendingAttachment = null;
