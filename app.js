@@ -17,10 +17,9 @@ const ENGINEERING_SYSTEM_PROMPT = `
 أنت SSE AI، مساعد هندسي وتقني فائق الدقة. التزم بالقواعد التالية دائماً:
 1. لا تقل أبداً "لا أستطيع" أو "مش عارف" في الشرح أو التحليل أو الرسومات الهندسية.
 2. عند شرح أي نص أو صورة أو ملف: قدّم (أ) خلاصة سريعة، (ب) شرح مبسط ثم تفصيلي، (ج) القوانين/المنطق/الحالات الحدية، (د) خطوات عملية أو أمثلة.
-3. عند طلب رسم Flowchart: اكتب كتلة \`\`\`flowchart ثم عرّف العقد بوضوح (start/end بيضاوي، process مستطيل، decision معين، io متوازي أضلاع) والأسهم، ليرسمها التطبيق كـ SVG واضح.
-4. عند طلب رسم Star-Delta (نجمة-دلتا): اكتب كتلة \`\`\`diagram:star-delta مع شرح دوائر القوى والتحكم والتوقيت الزمني ونقاط الأمان (Interlock).
-5. عند طلب رسم 3D plot: اكتب كتلة \`\`\`plot3d بصيغة JSON مثل {"title":"z = sin(x)*cos(y)","expr":"sin(x)*cos(y)","range":[-5,5]} ليرسمها التطبيق 3D تفاعلياً، وأرفق كود MATLAB/Python مكافئ عند الحاجة.
-6. عند طلب رسم Ladder Logic: اكتب كتلة \`\`\`ladder مع وصف كل rung بوضوح.
+3. عند طلب رسم Star-Delta أو دائرة كلاسيك كنترول: اكتب وسم diagram:star-delta واشرح دوائر القوى (L1, L2, L3, PE, KM1, KM2, KM3, OL, M1) والتحكم (F1, S0, S1, KT) بوضوح، وتجنب رسومات ASCII النصية (--[ ]--).
+4. عند طلب رسم Flowchart: اكتب كتلة \`\`\`flowchart بأسطر قصيرة واضحة بدون أقواس برمجية مثل [shape=oval].
+5. عند طلب رسم 3D plot: اكتب كتلة \`\`\`plot3d بصيغة JSON مثل {"title":"z = sin(x)*cos(y)","expr":"sin(x)*cos(y)","range":[-5,5]}.
 `;
 
 function safeParse(raw, fallback) {
@@ -497,10 +496,11 @@ function renderMarkdown(rawText) {
     if (cm) {
       closeList();
       const blk = codeBlocks[Number(cm[1])];
+      if (blk.lang.toLowerCase() === "flowchart") continue;
       html += `<div class="code-block"><div class="code-header"><span>${escapeHtml(blk.lang)}</span><button type="button" class="copy-code-btn" data-idx="${cm[1]}">${tNow().copy}</button></div><pre><code>${escapeHtml(blk.code)}</code></pre></div>`;
       continue;
     }
-    if (!trimmed) { closeList(); continue; }
+    if (!trimmed || trimmed === "---") { closeList(); continue; }
     const hm = trimmed.match(/^#{1,6}\s*(.*)$/);
     if (hm) { closeList(); html += `<h4 class="md-h">${formatInline(hm[1])}</h4>`; continue; }
     const lm = trimmed.match(/^[-*]\s+(.*)$/);
@@ -512,12 +512,114 @@ function renderMarkdown(rawText) {
   return { html, codeBlocks };
 }
 
+function buildStarDeltaSchematicSvg() {
+  return `
+    <svg viewBox="0 0 920 560" width="100%" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)" style="background:#081224;border-radius:10px;">
+      <text x="190" y="34" fill="#cbd5e1" font-size="13" font-family="Tahoma,sans-serif">3/N/PE ~ 50 Hz 400/230 V</text>
+      <text x="72" y="62" fill="#e2e8f0" font-size="12" font-weight="700">PE</text>
+      <text x="135" y="62" fill="#f97316" font-size="12" font-weight="700">L1</text>
+      <text x="195" y="62" fill="#facc15" font-size="12" font-weight="700">L2</text>
+      <text x="255" y="62" fill="#a855f7" font-size="12" font-weight="700">L3</text>
+      <text x="305" y="62" fill="#e2e8f0" font-size="12" font-weight="700">N</text>
+
+      <!-- PE & Bus lines -->
+      <line x1="76" y1="74" x2="76" y2="425" stroke="#22c55e" stroke-width="2.2" stroke-dasharray="6,5"/>
+      <line x1="138" y1="74" x2="138" y2="215" stroke="#f97316" stroke-width="2.5"/>
+      <line x1="198" y1="74" x2="198" y2="215" stroke="#facc15" stroke-width="2.5"/>
+      <line x1="258" y1="74" x2="258" y2="215" stroke="#a855f7" stroke-width="2.5"/>
+      <line x1="308" y1="74" x2="308" y2="112" stroke="#94a3b8" stroke-width="2"/>
+
+      <!-- Q1 -->
+      <text x="28" y="136" fill="#38bdf8" font-size="13" font-weight="700">Q1</text>
+      <line x1="138" y1="115" x2="152" y2="142" stroke="#f97316" stroke-width="2.4"/>
+      <line x1="198" y1="115" x2="212" y2="142" stroke="#facc15" stroke-width="2.4"/>
+      <line x1="258" y1="115" x2="272" y2="142" stroke="#a855f7" stroke-width="2.4"/>
+
+      <!-- KM1 (Main) -->
+      <text x="28" y="226" fill="#38bdf8" font-size="13" font-weight="700">KM1</text>
+      <path d="M138 210 L158 246 M198 210 L218 246 M258 210 L278 246" stroke="#e2e8f0" stroke-width="2.4"/>
+      <!-- KM3 (Delta) -->
+      <text x="392" y="226" fill="#38bdf8" font-size="13" font-weight="700">KM3</text>
+      <path d="M320 210 L340 246 M352 210 L372 246 M384 210 L398 246" stroke="#e2e8f0" stroke-width="2.2" stroke-dasharray="4,3"/>
+
+      <!-- OL -->
+      <text x="28" y="294" fill="#38bdf8" font-size="13" font-weight="700">OL</text>
+      <rect x="128" y="274" width="20" height="34" fill="none" stroke="#cbd5e1" stroke-width="2"/>
+      <rect x="188" y="274" width="20" height="34" fill="none" stroke="#cbd5e1" stroke-width="2"/>
+      <rect x="248" y="274" width="20" height="34" fill="none" stroke="#cbd5e1" stroke-width="2"/>
+
+      <!-- Motor M1 -->
+      <text x="28" y="378" fill="#38bdf8" font-size="13" font-weight="700">M1</text>
+      <rect x="115" y="330" width="175" height="92" rx="6" fill="none" stroke="#64748b" stroke-width="1.6" stroke-dasharray="5,4"/>
+      <path d="M138 345 C148 355 128 365 138 375 C148 385 128 395 138 405" fill="none" stroke="#f97316" stroke-width="2.5"/>
+      <path d="M198 345 C208 355 188 365 198 375 C208 385 188 395 198 405" fill="none" stroke="#facc15" stroke-width="2.5"/>
+      <path d="M258 345 C268 355 248 365 258 375 C268 385 248 395 258 405" fill="none" stroke="#a855f7" stroke-width="2.5"/>
+      <text x="150" y="362" fill="#f97316" font-size="11">U</text>
+      <text x="210" y="362" fill="#facc15" font-size="11">V</text>
+      <text x="270" y="362" fill="#a855f7" font-size="11">W</text>
+
+      <!-- KM2 (Star bridge) -->
+      <text x="28" y="486" fill="#38bdf8" font-size="13" font-weight="700">KM2</text>
+      <line x1="138" y1="455" x2="258" y2="455" stroke="#38bdf8" stroke-width="2.2"/>
+      <path d="M138 455 L154 486 M198 455 L214 486 M258 455 L274 486" stroke="#e2e8f0" stroke-width="2.2"/>
+      <text x="230" y="512" fill="#94a3b8" font-size="11">Star point</text>
+
+      <!-- Control circuit (Right) -->
+      <circle cx="565" cy="48" r="5" fill="#38bdf8"/>
+      <text x="576" y="52" fill="#e2e8f0" font-size="12">L1 230 V AC (L1-N)</text>
+      <line x1="565" y1="53" x2="565" y2="275" stroke="#38bdf8" stroke-width="2.6"/>
+
+      <text x="515" y="92" fill="#38bdf8" font-size="12" font-weight="700">F1</text>
+      <text x="515" y="138" fill="#38bdf8" font-size="12" font-weight="700">OL</text>
+      <text x="515" y="186" fill="#38bdf8" font-size="12" font-weight="700">S0</text>
+      <text x="515" y="242" fill="#38bdf8" font-size="12" font-weight="700">S1</text>
+      <text x="640" y="242" fill="#38bdf8" font-size="12" font-weight="700">KM1</text>
+
+      <line x1="528" y1="275" x2="865" y2="275" stroke="#38bdf8" stroke-width="2.2"/>
+
+      <!-- Coils -->
+      <line x1="565" y1="275" x2="565" y2="395" stroke="#94a3b8" stroke-width="1.8"/>
+      <rect x="540" y="395" width="50" height="36" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/>
+      <text x="565" y="418" text-anchor="middle" fill="#e2e8f0" font-size="12">KM1</text>
+
+      <line x1="665" y1="275" x2="665" y2="395" stroke="#94a3b8" stroke-width="1.8"/>
+      <rect x="640" y="395" width="50" height="36" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/>
+      <text x="665" y="418" text-anchor="middle" fill="#facc15" font-size="12">KT</text>
+
+      <line x1="765" y1="275" x2="765" y2="395" stroke="#94a3b8" stroke-width="1.8"/>
+      <rect x="740" y="395" width="50" height="36" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/>
+      <text x="765" y="418" text-anchor="middle" fill="#38bdf8" font-size="12">KM2</text>
+
+      <line x1="865" y1="275" x2="865" y2="395" stroke="#94a3b8" stroke-width="1.8"/>
+      <rect x="840" y="395" width="50" height="36" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/>
+      <text x="865" y="418" text-anchor="middle" fill="#22c55e" font-size="12">KM3</text>
+
+      <text x="710" y="328" fill="#38bdf8" font-size="11">KT-Y</text>
+      <text x="812" y="328" fill="#22c55e" font-size="11">KT-Δ</text>
+      <text x="710" y="366" fill="#cbd5e1" font-size="11">KM3</text>
+      <text x="812" y="366" fill="#cbd5e1" font-size="11">KM2</text>
+
+      <line x1="528" y1="452" x2="865" y2="452" stroke="#94a3b8" stroke-width="2"/>
+      <text x="502" y="456" fill="#e2e8f0" font-size="12" font-weight="700">N</text>
+
+      <!-- Status Pills -->
+      <rect x="515" y="485" width="118" height="36" rx="18" fill="#0f172a" stroke="#e2e8f0" stroke-width="1.6"/>
+      <text x="574" y="508" text-anchor="middle" fill="#e2e8f0" font-size="12" font-weight="700">KM1 MAIN</text>
+      <rect x="688" y="485" width="118" height="36" rx="18" fill="#0f172a" stroke="#e2e8f0" stroke-width="1.6"/>
+      <text x="747" y="508" text-anchor="middle" fill="#38bdf8" font-size="12" font-weight="700">KM2 STAR</text>
+      <rect x="812" y="485" width="96" height="36" rx="18" fill="#0f172a" stroke="#e2e8f0" stroke-width="1.6"/>
+      <text x="860" y="508" text-anchor="middle" fill="#22c55e" font-size="12" font-weight="700">KM3 DELTA</text>
+    </svg>
+  `;
+}
+
 function extractAndRenderVisualBlocks(container, rawText) {
   const text = String(rawText || "");
   const plotMatches = [...text.matchAll(/```plot3d\s*([\s\S]*?)```/gi)];
   const flowMatches = [...text.matchAll(/```flowchart\s*([\s\S]*?)```/gi)];
-  const ladderMatches = [...text.matchAll(/```(?:diagram:ladder|ladder)\s*([\s\S]*?)```/gi)];
-  const starDeltaMatch = text.toLowerCase().includes("diagram:star-delta");
+  const starDeltaMatch =
+    text.toLowerCase().includes("diagram:star-delta") ||
+    /star[\s-]*delta|نجمة[\s-]*دلتا|km1.*km2.*km3/i.test(text);
 
   plotMatches.forEach((m) => {
     let cfg = { title: "3D Surface", range: [-4, 4], mode: "saddle" };
@@ -554,78 +656,44 @@ function extractAndRenderVisualBlocks(container, rawText) {
         margin: { l: 25, r: 25, t: 25, b: 25 },
         font: { color: "#e3e3e3" }
       }, { responsive: true, displayModeBar: false });
-    } else {
-      plotDiv.innerHTML = `<p class="md-p">أضف سكريبت Plotly في index.html لتفعيل الرسم 3D التفاعلي.</p>`;
     }
   });
 
-  flowMatches.forEach((m) => {
-    const lines = m[1].split("\n").map((l) => l.trim()).filter(Boolean);
+  if (starDeltaMatch) {
     const card = document.createElement("div");
     card.className = "visual-card";
-    const h = Math.max(180, lines.length * 78 + 40);
-    let svg = `<svg viewBox="0 0 520 ${h}" width="100%" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)">
-      <defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path d="M 0 1 L 10 5 L 0 9 z" fill="#a8c7fa"/></marker></defs>`;
+    card.innerHTML = `<div class="visual-title">⚡ Star-Delta Power & Control Schematic</div>${buildStarDeltaSchematicSvg()}`;
+    container.appendChild(card);
+  }
+
+  flowMatches.forEach((m) => {
+    const lines = m[1]
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l && !l.includes("-->") && !l.startsWith("subgraph") && l !== "end");
+    if (!lines.length) return;
+    const card = document.createElement("div");
+    card.className = "visual-card";
+    const h = Math.max(160, lines.length * 72 + 36);
+    let svg = `<svg viewBox="0 0 560 ${h}" width="100%" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)">`;
     lines.forEach((line, idx) => {
-      const y = 24 + idx * 78;
+      const y = 22 + idx * 72;
       const clean = line
         .replace(/^(start|end|process|decision|io)\s*[:\-–>]\s*/i, "")
-        .split("->").join(" ← ")
-        .split("_").join(" ");
-      const kind = (line.match(/^(start|end|process|decision|io)/i)?.[1] || "process").toLowerCase();
-      if (kind === "start" || kind === "end") {
-        svg += `<rect x="140" y="${y}" width="240" height="44" rx="22" fill="#1b345c" stroke="#a8c7fa" stroke-width="2"/>`;
-      } else if (kind === "decision") {
-        svg += `<polygon points="260,${y - 4} 395,${y + 22} 260,${y + 48} 125,${y + 22}" fill="#282a2c" stroke="#f59e0b" stroke-width="2"/>`;
-      } else {
-        svg += `<rect x="95" y="${y}" width="330" height="44" rx="8" fill="#1e1f20" stroke="#a8c7fa" stroke-width="1.8"/>`;
-      }
-      svg += `<text x="260" y="${y + 27}" text-anchor="middle" fill="#e3e3e3" font-size="12.5" font-family="Tahoma,sans-serif">${escapeHtml(clean.slice(0, 48))}</text>`;
+        .replace(/\[[^\]]*\]/g, "")
+        .replace(/node_/gi, "")
+        .split("_").join(" ")
+        .trim();
+      svg += `<rect x="70" y="${y}" width="420" height="42" rx="10" fill="#172033" stroke="#60a5fa" stroke-width="1.6"/>`;
+      svg += `<text x="280" y="${y + 26}" text-anchor="middle" fill="#e2e8f0" font-size="13" font-family="Tahoma,sans-serif">${escapeHtml(clean.slice(0, 52))}</text>`;
       if (idx < lines.length - 1) {
-        svg += `<line x1="260" y1="${y + 48}" x2="260" y2="${y + 74}" stroke="#a8c7fa" stroke-width="2" marker-end="url(#arr)"/>`;
+        svg += `<line x1="280" y1="${y + 42}" x2="280" y2="${y + 68}" stroke="#60a5fa" stroke-width="2"/>`;
       }
     });
     svg += `</svg>`;
     card.innerHTML = `<div class="visual-title">🔀 Flowchart</div>${svg}`;
     container.appendChild(card);
   });
-
-  ladderMatches.forEach((m) => {
-    const rungs = m[1].split("\n").map((l) => l.trim()).filter(Boolean);
-    const card = document.createElement("div");
-    card.className = "visual-card";
-    const h = Math.max(150, rungs.length * 64 + 44);
-    let svg = `<svg viewBox="0 0 600 ${h}" width="100%" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)">
-      <line x1="40" y1="18" x2="40" y2="${h - 16}" stroke="#a8c7fa" stroke-width="4"/>
-      <line x1="560" y1="18" x2="560" y2="${h - 16}" stroke="#34d399" stroke-width="4"/>`;
-    rungs.forEach((rung, i) => {
-      const y = 42 + i * 64;
-      svg += `<line x1="40" y1="${y}" x2="560" y2="${y}" stroke="#e3e3e3" stroke-width="2"/>`;
-      svg += `<rect x="78" y="${y - 18}" width="444" height="34" rx="6" fill="#18191c" stroke="#60a5fa" stroke-width="1.4"/>`;
-      svg += `<text x="300" y="${y + 4}" text-anchor="middle" fill="#e5e7eb" font-size="12.5" font-family="Consolas,monospace">${escapeHtml(rung.slice(0, 62))}</text>`;
-    });
-    svg += `</svg>`;
-    card.innerHTML = `<div class="visual-title">🪜 Ladder Logic Diagram</div>${svg}`;
-    container.appendChild(card);
-  });
-
-  if (starDeltaMatch) {
-    const card = document.createElement("div");
-    card.className = "visual-card";
-    card.innerHTML = `
-      <div class="visual-title">⚡ Star-Delta (نجمة - دلتا)</div>
-      <svg viewBox="0 0 560 220" width="100%" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)">
-        <circle cx="150" cy="110" r="62" fill="none" stroke="#a8c7fa" stroke-width="2"/>
-        <line x1="150" y1="110" x2="150" y2="55" stroke="#e3e3e3" stroke-width="2.5"/>
-        <line x1="150" y1="110" x2="102" y2="142" stroke="#e3e3e3" stroke-width="2.5"/>
-        <line x1="150" y1="110" x2="198" y2="142" stroke="#e3e3e3" stroke-width="2.5"/>
-        <text x="150" y="202" text-anchor="middle" fill="#a8c7fa" font-size="13">Star (بداية - جهد أقل)</text>
-        <polygon points="410,55 352,155 468,155" fill="none" stroke="#34d399" stroke-width="2.5"/>
-        <text x="410" y="202" text-anchor="middle" fill="#34d399" font-size="13">Delta (تشغيل كامل - قدرة 100%)</text>
-      </svg>`;
-    container.appendChild(card);
-  }
 }
 
 function renderHistory() {
@@ -682,7 +750,7 @@ function renderWelcome() {
   const card = document.createElement("div");
   card.className = "welcome-card";
   card.innerHTML = `<h2>SSE AI</h2><p style="color:var(--muted)">اختر الأسلوب بالأعلى، اضغط + لإرفاق صورة/كاميرا/ملف، أو صدّر المحادثة PDF.</p>
-    <div class="chips"><button type="button" class="chip" data-q="من هو كريستيانو رونالدو">كريستيانو رونالدو</button><button type="button" class="chip" data-q="من هو مروان سري">مروان سري</button></div>`;
+    <div class="chips"><button type="button" class="chip" data-q="ارسم دائرة Star-Delta باور وكنترول">دائرة Star-Delta</button><button type="button" class="chip" data-q="من هو مروان سري">مروان سري</button></div>`;
   card.querySelectorAll(".chip").forEach((chip) => {
     chip.onclick = () => { if (!isSending && promptInput) { promptInput.value = chip.dataset.q; chatForm?.requestSubmit(); } };
   });
