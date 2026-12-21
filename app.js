@@ -44,10 +44,9 @@ const apiKeyInput = document.getElementById("apiKeyInput");
 const resetModelCacheBtn = document.getElementById("resetModelCacheBtn");
 const saveSettingsBtn = document.getElementById("saveSettingsBtn");
 
-// أيقونة محادثة جديدة أنظف
 newChatBtn.textContent = "✎ محادثة جديدة";
 
-// شريط أسلوب الرد أعلى الرسائل
+// شريط أسلوب الرد
 const styleBarEl = document.createElement("div");
 styleBarEl.className = "style-bar";
 const STYLES = [
@@ -102,7 +101,7 @@ docInput.accept = ".pdf,.txt,.md,.csv,.json,application/pdf,text/plain";
 docInput.className = "hidden";
 document.body.append(photoInput, cameraInput, docInput);
 
-// قائمة (+) تفتح فوق الزرار مباشرة داخل composer-wrap
+// قائمة (+) تفتح فوق الزرار مباشرة
 attachBtn.textContent = "+";
 attachBtn.title = "إضافة مرفق";
 
@@ -166,47 +165,118 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
-function exportChatToPdf(titleText, msgs) {
-  const safeTitle = escapeHtml(titleText || "SSE AI Chat");
+// تنظيف النجوم ورموز الماركدون للـ PDF
+function cleanForPdf(rawText) {
+  return String(rawText || "")
+    .replace(/```[a-zA-Z0-9_+-]*\n?/g, "")
+    .replace(/```/g, "")
+    .replace(/^#{1,6}\s*/gm, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/_([^_]+)_/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^\s*[-*•]\s+/gm, "• ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function buildPdfElement(titleText, msgs) {
+  const safeTitle = escapeHtml(cleanForPdf(titleText || "SSE AI Chat"));
   const rows = (msgs || [])
+    .filter((m) => m.type !== "pdf")
     .map((m) => {
       const roleLabel = m.role === "assistant" ? "SSE AI" : "أنت";
-      const body = escapeHtml(m.text || "").replace(/\n/g, "<br>");
-      return `<div style="margin-bottom:12px;padding:10px;border:1px solid #d4d4d8;border-radius:8px;page-break-inside:avoid;">
-        <div style="font-weight:bold;margin-bottom:4px;color:#111827;">${roleLabel}</div>
-        <div style="color:#1f2937;line-height:1.6;">${body}</div>
-      </div>`;
+      const body = escapeHtml(cleanForPdf(m.text || "")).replace(/\n/g, "<br>");
+      return `
+        <div style="margin-bottom:12px;padding:12px;border:1px solid #d4d4d8;border-radius:10px;page-break-inside:avoid;">
+          <div style="font-weight:700;margin-bottom:6px;color:#1d4ed8;">${roleLabel}</div>
+          <div style="color:#111827;line-height:1.75;font-size:14px;">${body}</div>
+        </div>
+      `;
     })
     .join("");
 
   const container = document.createElement("div");
   container.dir = "rtl";
-  container.style.cssText = "font-family:Tahoma,Arial,sans-serif;padding:20px;color:#111;background:#fff;";
+  container.style.cssText = "font-family:Tahoma,Arial,sans-serif;padding:22px;color:#111827;background:#ffffff;";
   container.innerHTML = `
-    <h2 style="margin:0 0 14px;font-size:18px;border-bottom:2px solid #2563eb;padding-bottom:6px;">${safeTitle}</h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #2563eb;padding-bottom:8px;margin-bottom:16px;">
+      <h2 style="margin:0;font-size:19px;color:#0f172a;">${safeTitle}</h2>
+      <span style="font-size:12px;color:#64748b;">SSE AI</span>
+    </div>
     ${rows || "<p>لا توجد رسائل.</p>"}
   `;
+  return container;
+}
+
+function getPdfBlobUrl(titleText, msgs) {
+  const container = buildPdfElement(titleText, msgs);
+  const html = `
+    <html dir="rtl" lang="ar">
+      <head>
+        <meta charset="utf-8" />
+        <title>${escapeHtml(cleanForPdf(titleText || "SSE AI PDF"))}</title>
+        <style>
+          body { margin: 0; background: #f1f5f9; font-family: Tahoma, Arial, sans-serif; }
+          .sheet { max-width: 820px; margin: 20px auto; background: #fff; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.08); }
+          @media print { body { background: #fff; } .sheet { box-shadow: none; margin: 0; max-width: none; } }
+        </style>
+      </head>
+      <body><div class="sheet">${container.outerHTML}</div></body>
+    </html>
+  `;
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  return URL.createObjectURL(blob);
+}
+
+function downloadPdfFile(titleText, msgs) {
+  const container = buildPdfElement(titleText, msgs);
+  const fileName = `${cleanForPdf(titleText || "sse-ai-chat").replace(/[\\/:*?"<>|]+/g, "_")}.pdf`;
 
   if (typeof window.html2pdf === "function") {
-    const fileName = `${(titleText || "sse-ai-chat").replace(/[\\/:*?"<>|]+/g, "_")}.pdf`;
-    window.html2pdf().set({
-      margin: [10, 10, 10, 10],
-      filename: fileName,
-      image: { type: "jpeg", quality: 0.96 },
-      html2canvas: { scale: 2, useCORS: true },
-      jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
-    }).from(container).save();
+    window
+      .html2pdf()
+      .set({
+        margin: [10, 10, 10, 10],
+        filename: fileName,
+        image: { type: "jpeg", quality: 0.96 },
+        html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" },
+        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
+      })
+      .from(container)
+      .save();
     return;
   }
 
-  const win = window.open("", "_blank");
-  if (!win) return alert("اسمح بفتح النوافذ المنبثقة لتصدير PDF.");
-  win.document.write(`<html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${safeTitle}</title></head><body>${container.outerHTML}<script>window.onload=()=>window.print();</script></body></html>`);
-  win.document.close();
+  const url = getPdfBlobUrl(titleText, msgs);
+  const win = window.open(url, "_blank");
+  if (win) win.onload = () => win.print();
 }
+
+function openPdfPreview(titleText, msgs) {
+  const url = getPdfBlobUrl(titleText, msgs);
+  const win = window.open(url, "_blank");
+  if (!win) alert("اسمح بفتح النوافذ المنبثقة لفتح معاينة PDF.");
+}
+
+function appendPdfCardToChat(chat, titleText) {
+  if (!chat) return;
+  const snapshot = chat.messages.filter((m) => m.type !== "pdf").map((m) => ({ role: m.role, text: m.text || "" }));
+  chat.messages.push({
+    type: "pdf",
+    role: "assistant",
+    title: `${cleanForPdf(titleText || "محادثة SSE AI")}.pdf`,
+    snapshot
+  });
+}
+
 exportPdfBtn.onclick = () => {
   const chat = getActiveChat();
-  exportChatToPdf(chat?.title || "محادثة SSE AI", chat?.messages || []);
+  if (!chat) return;
+  appendPdfCardToChat(chat, chat.title);
+  saveChats();
+  render();
 };
 
 function getProxyUrl() { return (localStorage.getItem(PROXY_URL_STORAGE) || DEFAULT_PROXY_URL || "").trim(); }
@@ -221,7 +291,6 @@ function setComposerBusy(busy) {
   if (submitBtn) submitBtn.disabled = busy;
   promptInput.disabled = busy;
   attachBtn.disabled = busy;
-  voiceBtn.disabled = busy;
   updateStatus();
 }
 function saveChats() {
@@ -314,9 +383,30 @@ function renderMessages() {
   if (!chat) return;
   chatTitleEl.textContent = isIncognito ? "محادثة مخفية" : chat.title;
   if (!chat.messages.length) return renderWelcome();
+
   chat.messages.forEach((m) => {
     const div = document.createElement("div");
     div.className = `msg ${m.role}`;
+
+    if (m.type === "pdf") {
+      div.style.cssText = "background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:12px 14px;min-width:240px;";
+      div.innerHTML = `
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+          <span style="font-size:22px;">📕</span>
+          <div style="font-weight:700;font-size:14px;">${escapeHtml(m.title || "محادثة SSE AI.pdf")}</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="copy-code-btn pdf-open-btn">فتح PDF</button>
+          <button type="button" class="copy-code-btn pdf-dl-btn">تحميل PDF</button>
+        </div>
+      `;
+      const snap = m.snapshot || chat.messages;
+      div.querySelector(".pdf-open-btn").onclick = () => openPdfPreview(chat.title, snap);
+      div.querySelector(".pdf-dl-btn").onclick = () => downloadPdfFile(chat.title, snap);
+      messagesEl.appendChild(div);
+      return;
+    }
+
     if (m.role === "assistant") {
       const { html, codeBlocks } = renderMarkdown(m.text);
       div.innerHTML = html;
@@ -328,10 +418,25 @@ function renderMessages() {
         btn.onclick = async () => { try { await navigator.clipboard.writeText(codeBlocks[Number(btn.dataset.idx)]?.code || ""); btn.textContent = "تم النسخ"; } catch {} };
       });
     } else {
-      if (m.text) { const t = document.createElement("div"); t.textContent = m.text; div.appendChild(t); }
-      if (m.media?.dataUrl && m.media.mimeType.startsWith("image/")) {
-        const wrap = document.createElement("div"); wrap.className = "msg-media";
-        const img = document.createElement("img"); img.src = m.media.dataUrl; wrap.appendChild(img); div.appendChild(wrap);
+      // الصورة أولاً ثم النص تحتها
+      if (m.media?.dataUrl) {
+        const wrap = document.createElement("div");
+        wrap.className = "msg-media";
+        wrap.style.marginTop = "0";
+        wrap.style.marginBottom = m.text ? "8px" : "0";
+        if (m.media.mimeType?.startsWith("video/")) {
+          const v = document.createElement("video"); v.src = m.media.dataUrl; v.controls = true; wrap.appendChild(v);
+        } else if (m.media.mimeType?.startsWith("image/")) {
+          const img = document.createElement("img"); img.src = m.media.dataUrl; wrap.appendChild(img);
+        } else {
+          const d = document.createElement("div"); d.textContent = `📎 ${m.media.name}`; wrap.appendChild(d);
+        }
+        div.appendChild(wrap);
+      }
+      if (m.text) {
+        const t = document.createElement("div");
+        t.textContent = m.text;
+        div.appendChild(t);
       }
     }
     messagesEl.appendChild(div);
@@ -346,7 +451,7 @@ function renderAttachmentPreview() {
 }
 function render() { renderHistory(); renderMessages(); renderAttachmentPreview(); updateStatus(); }
 function buildContents(chatMessages) {
-  return chatMessages.slice(-10).map((m) => {
+  return chatMessages.filter((m) => m.type !== "pdf").slice(-10).map((m) => {
     const parts = [];
     if (m.text) parts.push({ text: m.text });
     if (m.media?.base64 && m.media?.mimeType) parts.push({ inlineData: { mimeType: m.media.mimeType, data: m.media.base64 } });
@@ -356,27 +461,83 @@ function buildContents(chatMessages) {
 async function askGemini(chatMessages) {
   const proxyUrl = getProxyUrl();
   if (!proxyUrl) return "أضف رابط البروكسي من الإعدادات.";
-  const res = await fetch(proxyUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: buildContents(chatMessages), responseStyle }) });
+  const contents = buildContents(chatMessages);
+  contents.unshift({
+    role: "user",
+    parts: [{ text: "تنبيه نظام: إذا طلب المستخدم إنشاء PDF، لا تقل أبداً إنك لا تستطيع أو اطلب نسخه إلى Word؛ اكتب المحتوى منسقاً بوضوح وسيتولى التطبيق إنشاء ملف PDF مباشرة." }]
+  });
+  const res = await fetch(proxyUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents, responseStyle }) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
   return data?.text || "لم أتمكن من استخراج رد.";
 }
 
+// فويس مستمر يفضل شغال لحد ضغط (⏹️)
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-let recognition = null, isRecording = false;
+let recognition = null, isRecording = false, voiceBaseText = "", voiceFinalText = "";
 if (SpeechRecognition) {
-  recognition = new SpeechRecognition(); recognition.lang = "ar-EG";
-  recognition.onstart = () => { isRecording = true; voiceBtn.classList.add("recording"); voiceBtn.textContent = "⏹️"; };
-  recognition.onresult = (e) => { const t = e.results?.[0]?.[0]?.transcript || ""; if (t) { promptInput.value = `${promptInput.value} ${t}`.trim(); } };
-  recognition.onend = () => { isRecording = false; voiceBtn.classList.remove("recording"); voiceBtn.textContent = "🎙️"; };
+  recognition = new SpeechRecognition();
+  recognition.lang = "ar-EG";
+  recognition.continuous = true;
+  recognition.interimResults = true;
+
+  recognition.onstart = () => {
+    isRecording = true;
+    voiceFinalText = "";
+    voiceBaseText = promptInput.value.trim();
+    voiceBtn.classList.add("recording");
+    voiceBtn.textContent = "⏹️";
+  };
+  recognition.onresult = (e) => {
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const transcript = e.results[i][0]?.transcript || "";
+      if (e.results[i].isFinal) voiceFinalText += `${transcript} `;
+      else interim += transcript;
+    }
+    const combined = `${voiceBaseText} ${voiceFinalText} ${interim}`.replace(/\s+/g, " ").trim();
+    promptInput.value = combined;
+    promptInput.dispatchEvent(new Event("input"));
+  };
+  recognition.onerror = (e) => {
+    if (e?.error === "no-speech" && isRecording) return;
+    isRecording = false;
+    voiceBtn.classList.remove("recording");
+    voiceBtn.textContent = "🎙️";
+  };
+  recognition.onend = () => {
+    if (isRecording) {
+      try { recognition.start(); } catch { isRecording = false; voiceBtn.classList.remove("recording"); voiceBtn.textContent = "🎙️"; }
+      return;
+    }
+    voiceBtn.classList.remove("recording");
+    voiceBtn.textContent = "🎙️";
+  };
 }
-voiceBtn.onclick = () => recognition ? (isRecording ? recognition.stop() : recognition.start()) : alert("المتصفح لا يدعم الصوت.");
+voiceBtn.onclick = () => {
+  if (!recognition) return alert("المتصفح لا يدعم الصوت.");
+  if (isRecording) {
+    isRecording = false;
+    recognition.stop();
+    voiceBtn.classList.remove("recording");
+    voiceBtn.textContent = "🎙️";
+  } else {
+    try { recognition.start(); } catch {}
+  }
+};
+
 promptInput.addEventListener("input", () => { promptInput.style.height = "auto"; promptInput.style.height = `${Math.min(promptInput.scrollHeight, 160)}px`; });
 promptInput.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); chatForm.requestSubmit(); } });
 
 chatForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (isSending) return;
+  if (isRecording && recognition) {
+    isRecording = false;
+    recognition.stop();
+    voiceBtn.classList.remove("recording");
+    voiceBtn.textContent = "🎙️";
+  }
   const text = promptInput.value.trim();
   if (!text && !pendingAttachment) return;
   const chat = getActiveChat(); if (!chat) return;
@@ -389,7 +550,7 @@ chatForm.addEventListener("submit", async (e) => {
   chat.messages.push(loadingMsg); render();
   try {
     loadingMsg.text = await askGemini(chat.messages.slice(0, -1));
-    if (wantsPdf) exportChatToPdf(chat.title, chat.messages);
+    if (wantsPdf) appendPdfCardToChat(chat, chat.title);
   } catch (err) { loadingMsg.text = `تعذر الاتصال (${err.message}).`; }
   finally { setComposerBusy(false); }
   saveChats(); render();
