@@ -2,8 +2,8 @@ const STORAGE_KEY = "sse_ai_chats_v2";
 const API_KEY_STORAGE = "sse_ai_gemini_key_v1";
 const MODEL_CACHE_KEY = "sse_ai_gemini_model_v2";
 const PROXY_URL_STORAGE = "sse_ai_proxy_url_v1";
+const STYLE_STORAGE = "sse_ai_response_style_v1";
 
-// رابط Cloudflare Worker للوصول الفوري بدون إعداد مفتاح
 const DEFAULT_PROXY_URL = "https://sse-ai-proxy.saifesawy58.workers.dev";
 const MAX_MEDIA_BYTES = 15 * 1024 * 1024;
 
@@ -13,6 +13,7 @@ let isIncognito = false;
 let incognitoChat = null;
 let pendingAttachment = null;
 let isSending = false;
+let responseStyle = localStorage.getItem(STYLE_STORAGE) || "adaptive";
 
 const sidebarEl = document.getElementById("sidebar");
 const backdropEl = document.getElementById("sidebarBackdrop");
@@ -42,6 +43,160 @@ const apiKeyInput = document.getElementById("apiKeyInput");
 const resetModelCacheBtn = document.getElementById("resetModelCacheBtn");
 const saveSettingsBtn = document.getElementById("saveSettingsBtn");
 
+// --- عناصر إضافية: خيارات الأسلوب + قائمة (+) + تصدير PDF ---
+const topbarEl = chatTitleEl?.parentElement;
+const styleBarEl = document.createElement("div");
+styleBarEl.className = "style-bar";
+styleBarEl.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--border,#333);";
+const STYLES = [
+  { id: "adaptive", label: "متكيف" },
+  { id: "short", label: "مختصر" },
+  { id: "detailed", label: "مفصل" },
+  { id: "deep", label: "شرح عميق" }
+];
+STYLES.forEach((s) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.dataset.style = s.id;
+  b.textContent = s.label;
+  b.style.cssText = "padding:4px 10px;border-radius:999px;border:1px solid #444;background:transparent;color:inherit;cursor:pointer;font-size:12px;";
+  b.onclick = () => {
+    responseStyle = s.id;
+    localStorage.setItem(STYLE_STORAGE, responseStyle);
+    syncStyleButtons();
+  };
+  styleBarEl.appendChild(b);
+});
+messagesEl?.parentElement?.insertBefore(styleBarEl, messagesEl);
+
+function syncStyleButtons() {
+  styleBarEl.querySelectorAll("button").forEach((btn) => {
+    const active = btn.dataset.style === responseStyle;
+    btn.style.background = active ? "#2563eb" : "transparent";
+    btn.style.borderColor = active ? "#2563eb" : "#444";
+    btn.style.color = active ? "#fff" : "inherit";
+  });
+}
+
+const exportPdfBtn = document.createElement("button");
+exportPdfBtn.type = "button";
+exportPdfBtn.textContent = "PDF";
+exportPdfBtn.title = "تصدير المحادثة PDF";
+exportPdfBtn.style.cssText = "padding:4px 10px;border-radius:8px;border:1px solid #444;background:transparent;color:inherit;cursor:pointer;margin-inline-start:auto;";
+topbarEl?.appendChild(exportPdfBtn);
+
+// مدخلات منفصلة للصور والكاميرا والملفات
+const photoInput = document.createElement("input");
+photoInput.type = "file";
+photoInput.accept = "image/*";
+photoInput.className = "hidden";
+
+const cameraInput = document.createElement("input");
+cameraInput.type = "file";
+cameraInput.accept = "image/*";
+cameraInput.capture = "environment";
+cameraInput.className = "hidden";
+
+const docInput = document.createElement("input");
+docInput.type = "file";
+docInput.accept = ".pdf,.txt,.md,.csv,.json,.doc,.docx,application/pdf,text/*";
+docInput.className = "hidden";
+document.body.append(photoInput, cameraInput, docInput);
+
+attachBtn.textContent = "+";
+attachBtn.title = "إضافة مرفق";
+
+const attachMenuEl = document.createElement("div");
+attachMenuEl.className = "hidden";
+attachMenuEl.style.cssText =
+  "position:fixed;bottom:76px;inset-inline-start:16px;z-index:50;display:flex;flex-direction:column;gap:6px;background:#18181b;border:1px solid #3f3f46;border-radius:12px;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.4);";
+attachMenuEl.innerHTML = `
+  <button type="button" data-pick="photo" style="text-align:right;padding:8px 12px;border:0;background:transparent;color:#fff;cursor:pointer;border-radius:8px;">🖼️ رفع صورة</button>
+  <button type="button" data-pick="camera" style="text-align:right;padding:8px 12px;border:0;background:transparent;color:#fff;cursor:pointer;border-radius:8px;">📷 تصوير من الكاميرا</button>
+  <button type="button" data-pick="doc" style="text-align:right;padding:8px 12px;border:0;background:transparent;color:#fff;cursor:pointer;border-radius:8px;">📄 رفع ملف</button>
+`;
+document.body.appendChild(attachMenuEl);
+
+attachBtn.onclick = (e) => {
+  e.stopPropagation();
+  if (isSending) return;
+  attachMenuEl.classList.toggle("hidden");
+};
+document.addEventListener("click", (e) => {
+  if (!attachMenuEl.contains(e.target) && e.target !== attachBtn) {
+    attachMenuEl.classList.add("hidden");
+  }
+});
+attachMenuEl.querySelectorAll("button").forEach((btn) => {
+  btn.onclick = () => {
+    attachMenuEl.classList.add("hidden");
+    if (btn.dataset.pick === "photo") photoInput.click();
+    if (btn.dataset.pick === "camera") cameraInput.click();
+    if (btn.dataset.pick === "doc") docInput.click();
+  };
+});
+
+function handlePickedFile(file) {
+  if (!file) return;
+  if (file.size > MAX_MEDIA_BYTES) {
+    alert("الحد الأقصى للملف 15MB.");
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const dataUrl = String(reader.result || "");
+    pendingAttachment = {
+      name: file.name,
+      mimeType: file.type || "application/octet-stream",
+      dataUrl,
+      base64: dataUrl.split(",")[1] || ""
+    };
+    renderAttachmentPreview();
+  };
+  reader.readAsDataURL(file);
+}
+photoInput.onchange = () => { handlePickedFile(photoInput.files?.[0]); photoInput.value = ""; };
+cameraInput.onchange = () => { handlePickedFile(cameraInput.files?.[0]); cameraInput.value = ""; };
+docInput.onchange = () => { handlePickedFile(docInput.files?.[0]); docInput.value = ""; };
+mediaInput.onchange = () => { handlePickedFile(mediaInput.files?.[0]); mediaInput.value = ""; };
+
+function exportChatToPdf(titleText, msgs) {
+  const safeTitle = escapeHtml(titleText || "SSE AI Chat");
+  const rows = (msgs || [])
+    .map((m) => {
+      const roleLabel = m.role === "assistant" ? "SSE AI" : "أنت";
+      const body = escapeHtml(m.text || "").replace(/\n/g, "<br>");
+      return `<div style="margin-bottom:14px;padding:10px;border:1px solid #ddd;border-radius:8px;"><strong>${roleLabel}:</strong><div>${body}</div></div>`;
+    })
+    .join("");
+
+  const win = window.open("", "_blank");
+  if (!win) {
+    alert("اسمح بفتح النوافذ المنبثقة لتصدير PDF.");
+    return;
+  }
+  win.document.write(`
+    <html dir="rtl" lang="ar">
+      <head>
+        <meta charset="utf-8" />
+        <title>${safeTitle}</title>
+        <style>body{font-family:Tahoma,Arial,sans-serif;padding:24px;color:#111;}h1{font-size:20px;margin-bottom:16px;}</style>
+      </head>
+      <body>
+        <h1>${safeTitle}</h1>
+        ${rows || "<p>لا توجد رسائل.</p>"}
+        <script>window.onload = () => { window.print(); };</script>
+      </body>
+    </html>
+  `);
+  win.document.close();
+}
+
+exportPdfBtn.onclick = () => {
+  const chat = getActiveChat();
+  exportChatToPdf(chat?.title || "محادثة SSE AI", chat?.messages || []);
+};
+
 function getProxyUrl() {
   return (localStorage.getItem(PROXY_URL_STORAGE) || DEFAULT_PROXY_URL || "").trim();
 }
@@ -49,16 +204,12 @@ function getProxyUrl() {
 function updateStatus() {
   modeBadgeEl.classList.toggle("hidden", !isIncognito);
   incognitoBtn.classList.toggle("active", isIncognito);
+  syncStyleButtons();
 
-  if (isSending) {
-    connStatusEl.textContent = "جاري الإرسال...";
-  } else if (getProxyUrl()) {
-    connStatusEl.textContent = "جاهز تلقائياً";
-  } else if ((localStorage.getItem(API_KEY_STORAGE) || "").trim()) {
-    connStatusEl.textContent = "مفتاح محلي";
-  } else {
-    connStatusEl.textContent = "يحتاج إعداد";
-  }
+  if (isSending) connStatusEl.textContent = "جاري الإرسال...";
+  else if (getProxyUrl()) connStatusEl.textContent = "جاهز تلقائياً";
+  else if ((localStorage.getItem(API_KEY_STORAGE) || "").trim()) connStatusEl.textContent = "مفتاح محلي";
+  else connStatusEl.textContent = "يحتاج إعداد";
 }
 
 function setComposerBusy(busy) {
@@ -75,9 +226,7 @@ function saveChats() {
   try {
     const nonEmptyChats = chats.filter((c) => Array.isArray(c.messages) && c.messages.length > 0);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(nonEmptyChats));
-  } catch {
-    // تجاهل فشل التخزين لو الوسائط كبيرة
-  }
+  } catch {}
 }
 
 function closeMobileSidebar() {
@@ -87,9 +236,7 @@ function closeMobileSidebar() {
 
 function getActiveChat() {
   if (isIncognito) {
-    if (!incognitoChat) {
-      incognitoChat = { id: "incognito", title: "محادثة مخفية", messages: [] };
-    }
+    if (!incognitoChat) incognitoChat = { id: "incognito", title: "محادثة مخفية", messages: [] };
     return incognitoChat;
   }
   return chats.find((c) => c.id === activeChatId) || null;
@@ -97,11 +244,7 @@ function getActiveChat() {
 
 function createNewChat(forceNormal = true, shouldSave = true) {
   if (forceNormal) isIncognito = false;
-  const chat = {
-    id: Date.now().toString(),
-    title: "محادثة جديدة",
-    messages: []
-  };
+  const chat = { id: Date.now().toString(), title: "محادثة جديدة", messages: [] };
   chats.unshift(chat);
   activeChatId = chat.id;
   if (shouldSave) saveChats();
@@ -132,7 +275,6 @@ function formatInline(text) {
 function renderMarkdown(rawText) {
   const normalized = String(rawText || "").replace(/\r\n/g, "\n");
   const codeBlocks = [];
-
   const placeholderText = normalized.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
     const idx = codeBlocks.length;
     codeBlocks.push({ lang: (lang || "code").trim(), code: code.replace(/\n$/, "") });
@@ -197,7 +339,6 @@ function renderHistory() {
     .forEach((chat) => {
       const row = document.createElement("div");
       row.className = `history-row ${!isIncognito && chat.id === activeChatId ? "active" : ""}`;
-
       const title = document.createElement("span");
       title.className = "history-title";
       title.textContent = chat.title;
@@ -207,14 +348,11 @@ function renderHistory() {
         render();
         closeMobileSidebar();
       };
-
       const actions = document.createElement("div");
       actions.className = "history-actions";
-
       const renameBtn = document.createElement("button");
       renameBtn.type = "button";
       renameBtn.className = "mini-btn";
-      renameBtn.title = "إعادة تسمية";
       renameBtn.textContent = "✏️";
       renameBtn.onclick = (e) => {
         e.stopPropagation();
@@ -226,11 +364,9 @@ function renderHistory() {
           if (!isIncognito && chat.id === activeChatId) chatTitleEl.textContent = chat.title;
         }
       };
-
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "mini-btn";
-      delBtn.title = "حذف المحادثة";
       delBtn.textContent = "🗑️";
       delBtn.onclick = (e) => {
         e.stopPropagation();
@@ -240,7 +376,6 @@ function renderHistory() {
         if (!activeChatId && !isIncognito) createNewChat(true, false);
         else render();
       };
-
       actions.append(renameBtn, delBtn);
       row.append(title, actions);
       historyListEl.appendChild(row);
@@ -252,10 +387,10 @@ function renderWelcome() {
   card.className = "welcome-card";
   card.innerHTML = `
     <h2>مرحباً بك في SSE AI</h2>
-    <p style="color:var(--muted)">اكتب سؤالك، اضغط 🎙️ للتحدث بالصوت، أو 📎 لرفع صورة/فيديو.</p>
+    <p style="color:var(--muted)">اختر أسلوب الرد بالأعلى، اضغط + لرفع صورة/كاميرا/ملف، أو 🎙️ للصوت.</p>
     <div class="chips">
-      <button type="button" class="chip" data-q="اشرح لي مفهوم الـ pointers في C++ بمثال بسيط">شرح C++</button>
-      <button type="button" class="chip" data-q="اكتب سكربت MATLAB لرسم دالة جيبية">سكربت MATLAB</button>
+      <button type="button" class="chip" data-q="من هو كريستيانو رونالدو">كريستيانو رونالدو</button>
+      <button type="button" class="chip" data-q="من هو مروان سري">مروان سري</button>
       <button type="button" class="chip" data-q="لخص لي قوانين نيوتن في نقاط">ملخص فيزياء</button>
     </div>
   `;
@@ -274,18 +409,14 @@ function renderMessages() {
   const chat = getActiveChat();
   messagesEl.innerHTML = "";
   if (!chat) return;
-
   chatTitleEl.textContent = isIncognito ? "محادثة مخفية" : chat.title;
-
   if (!chat.messages.length) {
     renderWelcome();
     return;
   }
-
   chat.messages.forEach((m) => {
     const div = document.createElement("div");
     div.className = `msg ${m.role}`;
-
     if (m.role === "assistant") {
       const { html, codeBlocks } = renderMarkdown(m.text);
       div.innerHTML = html;
@@ -315,10 +446,14 @@ function renderMessages() {
           v.src = m.media.dataUrl;
           v.controls = true;
           wrap.appendChild(v);
-        } else {
+        } else if (m.media.mimeType.startsWith("image/")) {
           const img = document.createElement("img");
           img.src = m.media.dataUrl;
           wrap.appendChild(img);
+        } else {
+          const d = document.createElement("div");
+          d.textContent = `📎 ${m.media.name}`;
+          wrap.appendChild(d);
         }
         div.appendChild(wrap);
       }
@@ -336,16 +471,18 @@ function renderAttachmentPreview() {
   }
   attachmentPreviewEl.classList.remove("hidden");
   const isVideo = pendingAttachment.mimeType.startsWith("video/");
+  const isImage = pendingAttachment.mimeType.startsWith("image/");
   const tag = isVideo
     ? `<video src="${pendingAttachment.dataUrl}" muted></video>`
-    : `<img src="${pendingAttachment.dataUrl}" alt="معاينة" />`;
+    : isImage
+      ? `<img src="${pendingAttachment.dataUrl}" alt="معاينة" />`
+      : `<span>📄</span>`;
   attachmentPreviewEl.innerHTML = `
     <div class="attachment-info">${tag}<span>${escapeHtml(pendingAttachment.name)}</span></div>
     <button type="button" id="removeAttachBtn" class="remove-attach-btn">إزالة</button>
   `;
   document.getElementById("removeAttachBtn").onclick = () => {
     pendingAttachment = null;
-    mediaInput.value = "";
     renderAttachmentPreview();
   };
 }
@@ -397,12 +534,10 @@ async function askGemini(chatMessages) {
     const res = await fetch(proxyUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ contents })
+      body: JSON.stringify({ contents, responseStyle })
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data?.error || `HTTP ${res.status}`);
-    }
+    if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
     return data?.text || data?.candidates?.[0]?.content?.parts?.[0]?.text || "لم أتمكن من استخراج رد.";
   }
 
@@ -422,9 +557,7 @@ async function askGemini(chatMessages) {
       }
     );
     const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      return data?.candidates?.[0]?.content?.parts?.[0]?.text || "لم أتمكن من استخراج رد.";
-    }
+    if (res.ok) return data?.candidates?.[0]?.content?.parts?.[0]?.text || "لم أتمكن من استخراج رد.";
     if (res.status === 404 && attempt === 0) {
       localStorage.removeItem(MODEL_CACHE_KEY);
       model = await resolveModel(apiKey, true);
@@ -433,29 +566,6 @@ async function askGemini(chatMessages) {
     throw new Error(data?.error?.message || `HTTP ${res.status}`);
   }
 }
-
-attachBtn.onclick = () => mediaInput.click();
-mediaInput.onchange = () => {
-  const file = mediaInput.files?.[0];
-  if (!file) return;
-  if (file.size > MAX_MEDIA_BYTES) {
-    alert("الحد الأقصى للملف 15MB.");
-    mediaInput.value = "";
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = () => {
-    const dataUrl = String(reader.result || "");
-    pendingAttachment = {
-      name: file.name,
-      mimeType: file.type || "application/octet-stream",
-      dataUrl,
-      base64: dataUrl.split(",")[1] || ""
-    };
-    renderAttachmentPreview();
-  };
-  reader.readAsDataURL(file);
-};
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 let recognition = null;
@@ -511,16 +621,17 @@ chatForm.addEventListener("submit", async (e) => {
     chat.title = (text || pendingAttachment.name).slice(0, 28);
   }
 
+  const wantsPdf = /بي\s*دي\s*إف|pdf/i.test(text);
+
   chat.messages.push({
     role: "user",
-    text: text || (pendingAttachment.mimeType.startsWith("video/") ? "اشرح الفيديو ده." : "اشرح الصورة دي."),
+    text: text || (pendingAttachment.mimeType.startsWith("video/") ? "اشرح الفيديو ده." : "اشرح المرفق ده."),
     media: pendingAttachment ? { ...pendingAttachment } : null
   });
 
   promptInput.value = "";
   promptInput.style.height = "auto";
   pendingAttachment = null;
-  mediaInput.value = "";
   saveChats();
   setComposerBusy(true);
   render();
@@ -531,6 +642,9 @@ chatForm.addEventListener("submit", async (e) => {
 
   try {
     loadingMsg.text = await askGemini(chat.messages.slice(0, -1));
+    if (wantsPdf) {
+      exportChatToPdf(chat.title, chat.messages);
+    }
   } catch (err) {
     loadingMsg.text = `تعذر الاتصال (${err.message}).`;
   } finally {
