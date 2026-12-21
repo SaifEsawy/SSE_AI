@@ -777,3 +777,296 @@ createNewChat(true, false);
 const savedDraft = localStorage.getItem(DRAFT_KEY);
 if (savedDraft && !promptInput.value) { promptInput.value = savedDraft; promptInput.dispatchEvent(new Event("input")); }
 syncComposerMeta();
+// === اللغة (AR/EN)، الثيم (Dark/Light)، أصوات Saif/Aisha، ووضع Live المباشر ===
+const UI_LANG_KEY = "sse_ai_ui_lang_v1";
+const THEME_KEY = "sse_ai_theme_v1";
+const VOICE_PERSONA_KEY = "sse_ai_voice_persona_v1"; // "saif" | "aisha"
+
+let uiLang = localStorage.getItem(UI_LANG_KEY) || "ar";
+let uiTheme = localStorage.getItem(THEME_KEY) || "dark";
+let voicePersona = localStorage.getItem(VOICE_PERSONA_KEY) || "saif";
+let isLiveMode = false;
+let liveSpeaking = false;
+
+const I18N = {
+  ar: {
+    dir: "rtl",
+    langAttr: "ar",
+    newChat: "✎ محادثة جديدة",
+    placeholder: "اسأل SSE AI...",
+    send: "إرسال",
+    pdf: "تصدير PDF",
+    themeLight: "☀️ عادي",
+    themeDark: "🌙 داكن",
+    langToggle: "EN",
+    saif: "🎙️ Saif",
+    aisha: "🎙️ Aisha",
+    liveStart: "🔴 لايف",
+    liveStop: "⏹️ إيقاف اللايف",
+    liveStatus: (persona, langCode) =>
+      `وضع مباشر نشط • الصوت: ${persona === "aisha" ? "Aisha" : "Saif"} (${langCode === "en" ? "EN" : "AR"})`,
+    stopBtn: "إيقاف"
+  },
+  en: {
+    dir: "ltr",
+    langAttr: "en",
+    newChat: "✎ New chat",
+    placeholder: "Ask SSE AI...",
+    send: "Send",
+    pdf: "Export PDF",
+    themeLight: "☀️ Light",
+    themeDark: "🌙 Dark",
+    langToggle: "عربي",
+    saif: "🎙️ Saif",
+    aisha: "🎙️ Aisha",
+    liveStart: "🔴 Live",
+    liveStop: "⏹️ Stop Live",
+    liveStatus: (persona, langCode) =>
+      `Live active • Voice: ${persona === "aisha" ? "Aisha" : "Saif"} (${langCode === "ar" ? "AR" : "EN"})`,
+    stopBtn: "Stop"
+  }
+};
+
+function detectSpokenLanguage(text, fallback) {
+  const arabicMatches = (String(text || "").match(/[\u0600-\u06FF]/g) || []).length;
+  const latinMatches = (String(text || "").match(/[A-Za-z]/g) || []).length;
+  if (arabicMatches > latinMatches && arabicMatches > 0) return "ar";
+  if (latinMatches > arabicMatches && latinMatches > 0) return "en";
+  return fallback;
+}
+
+function pickBrowserVoice(persona, langCode) {
+  const voices = window.speechSynthesis?.getVoices?.() || [];
+  const prefix = langCode === "en" ? "en" : "ar";
+  const langVoices = voices.filter((v) => (v.lang || "").toLowerCase().startsWith(prefix));
+  const pool = langVoices.length ? langVoices : voices;
+
+  const femaleHints = ["female", "woman", "zira", "samantha", "victoria", "salma", "hoda", "google uk english female", "aria", "jenny"];
+  const maleHints = ["male", "man", "david", "daniel", "mark", "tarik", "hamed", "google us english", "guy"];
+  const hints = persona === "aisha" ? femaleHints : maleHints;
+
+  return (
+    pool.find((v) => hints.some((h) => (v.name || "").toLowerCase().includes(h))) ||
+    pool[0] ||
+    null
+  );
+}
+
+function speakWithPersona(text, langCode, onDone) {
+  if (!("speechSynthesis" in window)) {
+    onDone?.();
+    return;
+  }
+  window.speechSynthesis.cancel();
+  const clean = typeof cleanForPdf === "function" ? cleanForPdf(text || "") : String(text || "");
+  if (!clean) {
+    onDone?.();
+    return;
+  }
+  const utter = new SpeechSynthesisUtterance(clean);
+  utter.lang = langCode === "en" ? "en-US" : "ar-EG";
+  const chosen = pickBrowserVoice(voicePersona, langCode);
+  if (chosen) utter.voice = chosen;
+  utter.rate = voicePersona === "aisha" ? 1.03 : 0.98;
+  utter.pitch = voicePersona === "aisha" ? 1.16 : 0.9;
+  liveSpeaking = true;
+  utter.onend = () => {
+    liveSpeaking = false;
+    onDone?.();
+  };
+  utter.onerror = () => {
+    liveSpeaking = false;
+    onDone?.();
+  };
+  window.speechSynthesis.speak(utter);
+}
+
+function applyThemeAndLang() {
+  const t = I18N[uiLang] || I18N.ar;
+  document.documentElement.lang = t.langAttr;
+  document.documentElement.dir = t.dir;
+  document.body.classList.toggle("theme-light", uiTheme === "light");
+
+  if (newChatBtn) newChatBtn.textContent = t.newChat;
+  if (promptInput) promptInput.placeholder = t.placeholder;
+  if (submitBtn) submitBtn.textContent = t.send;
+  if (typeof exportPdfBtn !== "undefined" && exportPdfBtn) exportPdfBtn.textContent = t.pdf;
+
+  if (langBtn) langBtn.textContent = t.langToggle;
+  if (themeBtn) themeBtn.textContent = uiTheme === "light" ? t.themeDark : t.themeLight;
+  if (personaBtn) {
+    personaBtn.textContent = voicePersona === "aisha" ? t.aisha : t.saif;
+    personaBtn.classList.toggle("active", true);
+  }
+  if (liveBtn) {
+    liveBtn.textContent = isLiveMode ? t.liveStop : t.liveStart;
+    liveBtn.classList.toggle("live-active", isLiveMode);
+  }
+  syncLiveBanner();
+}
+
+const topbarActionsEl = chatTitleEl?.closest(".topbar")?.querySelector(".topbar-actions");
+const controlsWrap = document.createElement("div");
+controlsWrap.className = "topbar-controls";
+
+const langBtn = document.createElement("button");
+langBtn.type = "button";
+langBtn.className = "ctrl-chip";
+
+const themeBtn = document.createElement("button");
+themeBtn.type = "button";
+themeBtn.className = "ctrl-chip";
+
+const personaBtn = document.createElement("button");
+personaBtn.type = "button";
+personaBtn.className = "ctrl-chip";
+personaBtn.title = "Saif / Aisha";
+
+const liveBtn = document.createElement("button");
+liveBtn.type = "button";
+liveBtn.className = "ctrl-chip live-btn";
+
+controlsWrap.append(langBtn, themeBtn, personaBtn, liveBtn);
+topbarActionsEl?.prepend(controlsWrap);
+
+const liveBannerEl = document.createElement("div");
+liveBannerEl.className = "live-banner hidden";
+const liveBannerText = document.createElement("span");
+const liveBannerStop = document.createElement("button");
+liveBannerStop.type = "button";
+liveBannerStop.className = "ctrl-chip";
+liveBannerEl.append(liveBannerText, liveBannerStop);
+composerWrapEl?.insertBefore(liveBannerEl, composerWrapEl.firstChild);
+
+let lastDetectedSpeechLang = uiLang;
+function syncLiveBanner() {
+  const t = I18N[uiLang] || I18N.ar;
+  liveBannerEl.classList.toggle("hidden", !isLiveMode);
+  liveBannerText.textContent = t.liveStatus(voicePersona, lastDetectedSpeechLang);
+  liveBannerStop.textContent = t.stopBtn;
+}
+
+langBtn.onclick = () => {
+  uiLang = uiLang === "ar" ? "en" : "ar";
+  localStorage.setItem(UI_LANG_KEY, uiLang);
+  lastDetectedSpeechLang = uiLang;
+  applyThemeAndLang();
+};
+
+themeBtn.onclick = () => {
+  uiTheme = uiTheme === "dark" ? "light" : "dark";
+  localStorage.setItem(THEME_KEY, uiTheme);
+  applyThemeAndLang();
+};
+
+personaBtn.onclick = () => {
+  voicePersona = voicePersona === "saif" ? "aisha" : "saif";
+  localStorage.setItem(VOICE_PERSONA_KEY, voicePersona);
+  applyThemeAndLang();
+  if (typeof showToast === "function") {
+    showToast(voicePersona === "aisha" ? "Voice: Aisha" : "Voice: Saif");
+  }
+};
+
+function stopLiveSession() {
+  isLiveMode = false;
+  liveSpeaking = false;
+  if (typeof recognition !== "undefined" && recognition && typeof isRecording !== "undefined" && isRecording) {
+    isRecording = false;
+    try { recognition.stop(); } catch {}
+    if (voiceBtn) {
+      voiceBtn.classList.remove("recording");
+      voiceBtn.textContent = "🎙️";
+    }
+  }
+  window.speechSynthesis?.cancel?.();
+  applyThemeAndLang();
+}
+
+liveBannerStop.onclick = stopLiveSession;
+
+liveBtn.onclick = () => {
+  if (isLiveMode) {
+    stopLiveSession();
+    return;
+  }
+  if (typeof recognition === "undefined" || !recognition) {
+    alert(uiLang === "en" ? "Speech recognition is not supported." : "المتصفح لا يدعم التعرف على الصوت.");
+    return;
+  }
+  isLiveMode = true;
+  lastDetectedSpeechLang = uiLang;
+  recognition.lang = uiLang === "en" ? "en-US" : "ar-EG";
+  applyThemeAndLang();
+  try { recognition.start(); } catch {}
+};
+
+// ربط الرد المباشر في وضع Live + إرسال اللغة للـ Worker
+if (typeof askGemini === "function") {
+  const _origAskGemini = askGemini;
+  askGemini = async function patchedAskGemini(chatMessages) {
+    const proxyUrl = typeof getProxyUrl === "function" ? getProxyUrl() : "";
+    if (!proxyUrl) return _origAskGemini(chatMessages);
+    const contents = typeof buildContents === "function" ? buildContents(chatMessages) : [];
+    const lastUserText = [...(chatMessages || [])].reverse().find((m) => m.role === "user")?.text || "";
+    const activeLang = isLiveMode ? detectSpokenLanguage(lastUserText, uiLang) : uiLang;
+    lastDetectedSpeechLang = activeLang;
+
+    contents.unshift({
+      role: "user",
+      parts: [
+        {
+          text:
+            activeLang === "en"
+              ? "System instruction: Reply naturally in English without translating or mentioning voice options. If PDF is requested, write clean structured content."
+              : "تنبيه نظام: أجب طبيعياً بالعربية بدون ترجمة أو ذكر خيارات الأصوات. إذا طُلب PDF فاكتب المحتوى منظماً بوضوح."
+        }
+      ]
+    });
+
+    const res = await fetch(proxyUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents,
+        responseStyle: typeof responseStyle !== "undefined" ? responseStyle : "adaptive",
+        lang: activeLang,
+        voicePersona
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+    const reply = data?.text || "";
+    if (isLiveMode && reply) {
+      speakWithPersona(reply, detectSpokenLanguage(reply, activeLang), () => {
+        if (isLiveMode && typeof recognition !== "undefined" && recognition && !isSending) {
+          recognition.lang = lastDetectedSpeechLang === "en" ? "en-US" : "ar-EG";
+          try { recognition.start(); } catch {}
+        }
+      });
+    }
+    return reply || "لم أتمكن من استخراج رد.";
+  };
+}
+
+// إرسال تلقائي بعد انتهاء جملة في وضع Live
+if (typeof recognition !== "undefined" && recognition) {
+  const _origOnResult = recognition.onresult;
+  recognition.onresult = (e) => {
+    _origOnResult?.(e);
+    if (!isLiveMode || isSending || liveSpeaking) return;
+    const latest = e.results?.[e.results.length - 1];
+    if (latest?.isFinal) {
+      const spoken = (promptInput?.value || "").trim();
+      if (spoken.length >= 2) {
+        lastDetectedSpeechLang = detectSpokenLanguage(spoken, uiLang);
+        syncLiveBanner();
+        try { recognition.stop(); } catch {}
+        chatForm?.requestSubmit?.();
+      }
+    }
+  };
+}
+
+window.speechSynthesis?.addEventListener?.("voiceschanged", () => {});
+applyThemeAndLang();
