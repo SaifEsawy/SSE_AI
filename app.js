@@ -1,21 +1,99 @@
-const STORAGE_KEY = "sse_ai_chats_v1";
+const STORAGE_KEY = "sse_ai_chats_v2";
 const API_KEY_STORAGE = "sse_ai_gemini_key_v1";
 const MODEL_CACHE_KEY = "sse_ai_gemini_model_v2";
+const PROXY_URL_STORAGE = "sse_ai_proxy_url_v1";
+
+// ضع هنا رابط Cloudflare Worker بعد الخطوة 3 ليبدأ الجميع فوراً بدون إعداد مفتاح
+const DEFAULT_PROXY_URL = "";
+const MAX_MEDIA_BYTES = 15 * 1024 * 1024;
 
 let chats = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
 let activeChatId = chats[0]?.id || null;
+let isIncognito = false;
+let incognitoChat = null;
+let pendingAttachment = null;
 
-const messagesEl = document.getElementById("messages");
-const historyListEl = document.getElementById("historyList");
-const chatTitleEl = document.getElementById("chatTitle");
-const chatForm = document.getElementById("chatForm");
-const promptInput = document.getElementById("promptInput");
-const newChatBtn = document.getElementById("newChatBtn");
-const clearAllBtn = document.getElementById("clearAllBtn");
-const apiSettingsBtn = document.getElementById("apiSettingsBtn");
-const menuBtn = document.getElementById("menuBtn");
 const sidebarEl = document.getElementById("sidebar");
 const backdropEl = document.getElementById("sidebarBackdrop");
+const menuToggleBtn = document.getElementById("menuToggleBtn");
+const mobileMenuBtn = document.getElementById("mobileMenuBtn");
+const newChatBtn = document.getElementById("newChatBtn");
+const incognitoBtn = document.getElementById("incognitoBtn");
+const historyListEl = document.getElementById("historyList");
+const settingsMenuBtn = document.getElementById("settingsMenuBtn");
+const clearAllBtn = document.getElementById("clearAllBtn");
+const chatTitleEl = document.getElementById("chatTitle");
+const modeBadgeEl = document.getElementById("modeBadge");
+const connStatusEl = document.getElementById("connStatus");
+const messagesEl = document.getElementById("messages");
+const attachmentPreviewEl = document.getElementById("attachmentPreview");
+const chatForm = document.getElementById("chatForm");
+const mediaInput = document.getElementById("mediaInput");
+const attachBtn = document.getElementById("attachBtn");
+const voiceBtn = document.getElementById("voiceBtn");
+const promptInput = document.getElementById("promptInput");
+
+const settingsModal = document.getElementById("settingsModal");
+const closeSettingsBtn = document.getElementById("closeSettingsBtn");
+const proxyInput = document.getElementById("proxyInput");
+const apiKeyInput = document.getElementById("apiKeyInput");
+const resetModelCacheBtn = document.getElementById("resetModelCacheBtn");
+const saveSettingsBtn = document.getElementById("saveSettingsBtn");
+
+function getProxyUrl() {
+  return (localStorage.getItem(PROXY_URL_STORAGE) || DEFAULT_PROXY_URL || "").trim();
+}
+
+function updateStatus() {
+  modeBadgeEl.classList.toggle("hidden", !isIncognito);
+  incognitoBtn.classList.toggle("active", isIncognito);
+
+  if (getProxyUrl()) {
+    connStatusEl.textContent = "جاهز تلقائياً";
+  } else if ((localStorage.getItem(API_KEY_STORAGE) || "").trim()) {
+    connStatusEl.textContent = "مفتاح محلي";
+  } else {
+    connStatusEl.textContent = "يحتاج إعداد";
+  }
+}
+
+function saveChats() {
+  if (isIncognito) return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
+  } catch {
+    // تجاهل فشل التخزين لو الوسائط كبيرة
+  }
+}
+
+function closeMobileSidebar() {
+  sidebarEl.classList.remove("open");
+  backdropEl.classList.remove("open");
+}
+
+function getActiveChat() {
+  if (isIncognito) {
+    if (!incognitoChat) {
+      incognitoChat = { id: "incognito", title: "محادثة مخفية", messages: [] };
+    }
+    return incognitoChat;
+  }
+  return chats.find((c) => c.id === activeChatId) || null;
+}
+
+function createNewChat(forceNormal = true) {
+  if (forceNormal) isIncognito = false;
+  const chat = {
+    id: Date.now().toString(),
+    title: "محادثة جديدة",
+    messages: []
+  };
+  chats.unshift(chat);
+  activeChatId = chat.id;
+  saveChats();
+  render();
+  closeMobileSidebar();
+}
 
 function escapeHtml(str) {
   return String(str)
@@ -26,8 +104,8 @@ function escapeHtml(str) {
 }
 
 function formatInline(text) {
-  const parts = text.split(/(`[^`\n]+`)/g);
-  return parts
+  return text
+    .split(/(`[^`\n]+`)/g)
     .map((part) => {
       if (part.startsWith("`") && part.endsWith("`")) {
         return `<code class="inline-code">${escapeHtml(part.slice(1, -1))}</code>`;
@@ -41,19 +119,14 @@ function renderMarkdown(rawText) {
   const normalized = String(rawText || "").replace(/\r\n/g, "\n");
   const codeBlocks = [];
 
-  const withPlaceholders = normalized.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+  const placeholderText = normalized.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
     const idx = codeBlocks.length;
-    codeBlocks.push({
-      lang: (lang || "code").trim(),
-      code: code.replace(/\n$/, "")
-    });
-    return `@@CODEBLOCK_${idx}@@`;
+    codeBlocks.push({ lang: (lang || "code").trim(), code: code.replace(/\n$/, "") });
+    return `@@CODE_${idx}@@`;
   });
 
-  const lines = withPlaceholders.split("\n");
   let html = "";
   let inList = false;
-
   const closeList = () => {
     if (inList) {
       html += "</ul>";
@@ -61,108 +134,136 @@ function renderMarkdown(rawText) {
     }
   };
 
-  for (const line of lines) {
+  for (const line of placeholderText.split("\n")) {
     const trimmed = line.trim();
-    const blockMatch = trimmed.match(/^@@CODEBLOCK_(\d+)@@$/);
-
-    if (blockMatch) {
+    const codeMatch = trimmed.match(/^@@CODE_(\d+)@@$/);
+    if (codeMatch) {
       closeList();
-      const blk = codeBlocks[Number(blockMatch[1])];
+      const blk = codeBlocks[Number(codeMatch[1])];
       html += `
         <div class="code-block">
           <div class="code-header">
             <span>${escapeHtml(blk.lang)}</span>
-            <button type="button" class="copy-code-btn" data-copy-idx="${blockMatch[1]}">نسخ</button>
+            <button type="button" class="copy-code-btn" data-idx="${codeMatch[1]}">نسخ</button>
           </div>
           <pre><code>${escapeHtml(blk.code)}</code></pre>
-        </div>
-      `;
+        </div>`;
       continue;
     }
-
     if (!trimmed) {
       closeList();
       continue;
     }
-
-    const headingMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
-    if (headingMatch) {
+    const hMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
+    if (hMatch) {
       closeList();
-      const level = headingMatch[1].length;
-      html += `<div class="md-h" style="font-size:${level === 1 ? "1.12rem" : level === 2 ? "1.03rem" : "0.96rem"}">${formatInline(headingMatch[2])}</div>`;
+      html += `<div class="md-h">${formatInline(hMatch[2])}</div>`;
       continue;
     }
-
-    const listMatch = trimmed.match(/^[-*]\s+(.*)$/);
-    if (listMatch) {
+    const liMatch = trimmed.match(/^[-*]\s+(.*)$/);
+    if (liMatch) {
       if (!inList) {
         html += '<ul class="md-list">';
         inList = true;
       }
-      html += `<li>${formatInline(listMatch[1])}</li>`;
+      html += `<li>${formatInline(liMatch[1])}</li>`;
       continue;
     }
-
     closeList();
     html += `<p class="md-p">${formatInline(line)}</p>`;
   }
-
   closeList();
   return { html, codeBlocks };
-}
-
-function saveChats() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
-}
-
-function closeSidebar() {
-  sidebarEl.classList.remove("open");
-  backdropEl.classList.remove("open");
-}
-
-function createNewChat() {
-  const id = Date.now().toString();
-  const chat = {
-    id,
-    title: "محادثة جديدة",
-    messages: [
-      {
-        role: "assistant",
-        text: "أهلاً بك يا سيف في SSE AI. اكتب سؤالك أو اضغط (إعداد API Key) لربط الذكاء الاصطناعي الحقيقي."
-      }
-    ]
-  };
-  chats.unshift(chat);
-  activeChatId = id;
-  saveChats();
-  render();
-  closeSidebar();
-}
-
-function getActiveChat() {
-  return chats.find((c) => c.id === activeChatId) || null;
 }
 
 function renderHistory() {
   historyListEl.innerHTML = "";
   chats.forEach((chat) => {
-    const div = document.createElement("div");
-    div.className = `history-item ${chat.id === activeChatId ? "active" : ""}`;
-    div.textContent = chat.title;
-    div.onclick = () => {
+    const row = document.createElement("div");
+    row.className = `history-row ${!isIncognito && chat.id === activeChatId ? "active" : ""}`;
+
+    const title = document.createElement("span");
+    title.className = "history-title";
+    title.textContent = chat.title;
+    title.onclick = () => {
+      isIncognito = false;
       activeChatId = chat.id;
       render();
-      closeSidebar();
+      closeMobileSidebar();
     };
-    historyListEl.appendChild(div);
+
+    const actions = document.createElement("div");
+    actions.className = "history-actions";
+
+    const renameBtn = document.createElement("button");
+    renameBtn.type = "button";
+    renameBtn.className = "mini-btn";
+    renameBtn.title = "إعادة تسمية";
+    renameBtn.textContent = "✏️";
+    renameBtn.onclick = (e) => {
+      e.stopPropagation();
+      const next = prompt("اسم المحادثة الجديد:", chat.title);
+      if (next && next.trim()) {
+        chat.title = next.trim();
+        saveChats();
+        renderHistory();
+        if (!isIncognito && chat.id === activeChatId) chatTitleEl.textContent = chat.title;
+      }
+    };
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "mini-btn";
+    delBtn.title = "حذف المحادثة";
+    delBtn.textContent = "🗑️";
+    delBtn.onclick = (e) => {
+      e.stopPropagation();
+      chats = chats.filter((c) => c.id !== chat.id);
+      if (activeChatId === chat.id) activeChatId = chats[0]?.id || null;
+      saveChats();
+      if (!activeChatId && !isIncognito) createNewChat(true);
+      else render();
+    };
+
+    actions.append(renameBtn, delBtn);
+    row.append(title, actions);
+    historyListEl.appendChild(row);
   });
+}
+
+function renderWelcome() {
+  const card = document.createElement("div");
+  card.className = "welcome-card";
+  card.innerHTML = `
+    <h2>مرحباً بك في SSE AI</h2>
+    <p style="color:var(--muted)">اكتب سؤالك، اضغط 🎙️ للتحدث بالصوت، أو 📎 لرفع صورة/فيديو.</p>
+    <div class="chips">
+      <button type="button" class="chip" data-q="اشرح لي مفهوم الـ pointers في C++ بمثال بسيط">شرح C++</button>
+      <button type="button" class="chip" data-q="اكتب سكربت MATLAB لرسم دالة جيبية">سكربت MATLAB</button>
+      <button type="button" class="chip" data-q="لخص لي قوانين نيوتن في نقاط">ملخص فيزياء</button>
+    </div>
+  `;
+  card.querySelectorAll(".chip").forEach((chip) => {
+    chip.onclick = () => {
+      promptInput.value = chip.getAttribute("data-q");
+      promptInput.dispatchEvent(new Event("input"));
+      chatForm.requestSubmit();
+    };
+  });
+  messagesEl.appendChild(card);
 }
 
 function renderMessages() {
   const chat = getActiveChat();
   messagesEl.innerHTML = "";
   if (!chat) return;
-  chatTitleEl.textContent = chat.title;
+
+  chatTitleEl.textContent = isIncognito ? "محادثة مخفية" : chat.title;
+
+  if (!chat.messages.length) {
+    renderWelcome();
+    return;
+  }
 
   chat.messages.forEach((m) => {
     const div = document.createElement("div");
@@ -173,40 +274,84 @@ function renderMessages() {
       div.innerHTML = html;
       div.querySelectorAll(".copy-code-btn").forEach((btn) => {
         btn.onclick = async () => {
-          const idx = Number(btn.getAttribute("data-copy-idx"));
-          const code = codeBlocks[idx]?.code || "";
+          const code = codeBlocks[Number(btn.dataset.idx)]?.code || "";
           try {
             await navigator.clipboard.writeText(code);
-            const prev = btn.textContent;
             btn.textContent = "تم النسخ";
-            setTimeout(() => (btn.textContent = prev), 1400);
+            setTimeout(() => (btn.textContent = "نسخ"), 1400);
           } catch {
             btn.textContent = "تعذر النسخ";
           }
         };
       });
     } else {
-      div.textContent = m.text;
+      if (m.text) {
+        const t = document.createElement("div");
+        t.textContent = m.text;
+        div.appendChild(t);
+      }
+      if (m.media?.dataUrl) {
+        const wrap = document.createElement("div");
+        wrap.className = "msg-media";
+        if (m.media.mimeType.startsWith("video/")) {
+          const v = document.createElement("video");
+          v.src = m.media.dataUrl;
+          v.controls = true;
+          wrap.appendChild(v);
+        } else {
+          const img = document.createElement("img");
+          img.src = m.media.dataUrl;
+          wrap.appendChild(img);
+        }
+        div.appendChild(wrap);
+      }
     }
-
     messagesEl.appendChild(div);
   });
   messagesEl.scrollTop = messagesEl.scrollHeight;
 }
 
+function renderAttachmentPreview() {
+  if (!pendingAttachment) {
+    attachmentPreviewEl.classList.add("hidden");
+    attachmentPreviewEl.innerHTML = "";
+    return;
+  }
+  attachmentPreviewEl.classList.remove("hidden");
+  const isVideo = pendingAttachment.mimeType.startsWith("video/");
+  const tag = isVideo
+    ? `<video src="${pendingAttachment.dataUrl}" muted></video>`
+    : `<img src="${pendingAttachment.dataUrl}" alt="معاينة" />`;
+  attachmentPreviewEl.innerHTML = `
+    <div class="attachment-info">${tag}<span>${escapeHtml(pendingAttachment.name)}</span></div>
+    <button type="button" id="removeAttachBtn" class="remove-attach-btn">إزالة</button>
+  `;
+  document.getElementById("removeAttachBtn").onclick = () => {
+    pendingAttachment = null;
+    mediaInput.value = "";
+    renderAttachmentPreview();
+  };
+}
+
 function render() {
   renderHistory();
   renderMessages();
+  renderAttachmentPreview();
+  updateStatus();
 }
 
 function buildContents(chatMessages) {
-  return chatMessages
-    .filter((m, idx) => !(idx === 0 && m.role === "assistant"))
-    .slice(-12)
-    .map((m) => ({
+  return chatMessages.slice(-10).map((m) => {
+    const parts = [];
+    if (m.text) parts.push({ text: m.text });
+    if (m.media?.base64 && m.media?.mimeType) {
+      parts.push({ inlineData: { mimeType: m.media.mimeType, data: m.media.base64 } });
+    }
+    return {
       role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: m.text }]
-    }));
+      parts: parts.length ? parts : [{ text: "حلل المرفق." }]
+    };
+  });
 }
 
 async function resolveModel(apiKey, forceRefresh = false) {
@@ -214,84 +359,119 @@ async function resolveModel(apiKey, forceRefresh = false) {
     const cached = localStorage.getItem(MODEL_CACHE_KEY);
     if (cached) return cached;
   }
-
-  const listUrl = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(listUrl);
-  if (!res.ok) {
-    const errJson = await res.json().catch(() => ({}));
-    throw new Error(`HTTP ${res.status}: ${errJson?.error?.message || "تعذر جلب قائمة الموديلات"}`);
-  }
-
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
-  const models = Array.isArray(data?.models) ? data.models : [];
-  const supported = models
-    .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
+  const supported = (data?.models || [])
+    .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
     .map((m) => (m.name || "").replace(/^models\//, ""));
-
-  if (!supported.length) {
-    throw new Error("لا يوجد موديل متاح لهذا المفتاح يدعم generateContent.");
-  }
-
-  const preferred = [
-    "gemini-3.5-flash-lite",
-    "gemini-3-flash-preview",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash-lite"
-  ];
-
-  const chosen =
-    preferred.find((p) => supported.includes(p)) ||
-    supported.find((name) => name.includes("flash-lite")) ||
-    supported.find((name) => name.includes("flash")) ||
-    supported[0];
-
+  if (!supported.length) throw new Error("لا يوجد موديل متاح.");
+  const preferred = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite"];
+  const chosen = preferred.find((p) => supported.includes(p)) || supported.find((n) => n.includes("flash-lite")) || supported[0];
   localStorage.setItem(MODEL_CACHE_KEY, chosen);
   return chosen;
 }
 
 async function askGemini(chatMessages) {
-  const apiKey = (localStorage.getItem(API_KEY_STORAGE) || "").trim();
-  if (!apiKey) {
-    return "الواجهة شغالة تمام! لسه ما أضفتش Gemini API Key. اضغط على (إعداد API Key) فوق عشان أرد عليك فعلياً.";
-  }
-
   const contents = buildContents(chatMessages);
-  let model = await resolveModel(apiKey, false);
+  const proxyUrl = getProxyUrl();
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(endpoint, {
+  if (proxyUrl) {
+    const res = await fetch(proxyUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ contents })
     });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    return data?.text || data?.candidates?.[0]?.content?.parts?.[0]?.text || "لم أتمكن من استخراج رد.";
+  }
 
+  const apiKey = (localStorage.getItem(API_KEY_STORAGE) || "").trim();
+  if (!apiKey) {
+    return "افتح (الإعدادات) من القائمة الجانبية لإضافة رابط البروكسي السري أو مفتاح Gemini API للتجربة المحلية.";
+  }
+
+  let model = await resolveModel(apiKey, false);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contents })
+      }
+    );
     if (res.ok) {
       const data = await res.json();
-      return (
-        data?.candidates?.[0]?.content?.parts?.[0]?.text ||
-        "لم أتمكن من استخراج رد واضح."
-      );
+      return data?.candidates?.[0]?.content?.parts?.[0]?.text || "لم أتمكن من استخراج رد.";
     }
-
-    const errJson = await res.json().catch(() => ({}));
-    const detail = errJson?.error?.message || "";
-
     if (res.status === 404 && attempt === 0) {
       localStorage.removeItem(MODEL_CACHE_KEY);
       model = await resolveModel(apiKey, true);
       continue;
     }
-
-    throw new Error(`HTTP ${res.status}${detail ? `: ${detail}` : ""}`);
+    throw new Error(`HTTP ${res.status}`);
   }
 }
 
+attachBtn.onclick = () => mediaInput.click();
+mediaInput.onchange = () => {
+  const file = mediaInput.files?.[0];
+  if (!file) return;
+  if (file.size > MAX_MEDIA_BYTES) {
+    alert("الحد الأقصى للملف 15MB.");
+    mediaInput.value = "";
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const dataUrl = String(reader.result || "");
+    pendingAttachment = {
+      name: file.name,
+      mimeType: file.type || "application/octet-stream",
+      dataUrl,
+      base64: dataUrl.split(",")[1] || ""
+    };
+    renderAttachmentPreview();
+  };
+  reader.readAsDataURL(file);
+};
+
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition = null;
+let isRecording = false;
+if (SpeechRecognition) {
+  recognition = new SpeechRecognition();
+  recognition.lang = "ar-EG";
+  recognition.onstart = () => {
+    isRecording = true;
+    voiceBtn.classList.add("recording");
+    voiceBtn.textContent = "⏹️";
+  };
+  recognition.onresult = (e) => {
+    const t = e.results?.[0]?.[0]?.transcript || "";
+    if (t) {
+      promptInput.value = promptInput.value ? `${promptInput.value} ${t}` : t;
+      promptInput.dispatchEvent(new Event("input"));
+    }
+  };
+  recognition.onerror = () => alert("تعذر الوصول للميكروفون.");
+  recognition.onend = () => {
+    isRecording = false;
+    voiceBtn.classList.remove("recording");
+    voiceBtn.textContent = "🎙️";
+  };
+}
+voiceBtn.onclick = () => {
+  if (!recognition) return alert("المتصفح لا يدعم الصوت المباشر.");
+  isRecording ? recognition.stop() : recognition.start();
+};
+
 promptInput.addEventListener("input", () => {
   promptInput.style.height = "auto";
-  promptInput.style.height = `${Math.min(promptInput.scrollHeight, 150)}px`;
+  promptInput.style.height = `${Math.min(promptInput.scrollHeight, 160)}px`;
 });
-
 promptInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
@@ -302,18 +482,25 @@ promptInput.addEventListener("keydown", (e) => {
 chatForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = promptInput.value.trim();
-  if (!text) return;
+  if (!text && !pendingAttachment) return;
 
   const chat = getActiveChat();
   if (!chat) return;
 
-  if (chat.messages.length === 1 && chat.title === "محادثة جديدة") {
-    chat.title = text.slice(0, 28);
+  if (!isIncognito && chat.messages.length === 0 && chat.title === "محادثة جديدة") {
+    chat.title = (text || pendingAttachment.name).slice(0, 28);
   }
 
-  chat.messages.push({ role: "user", text });
+  chat.messages.push({
+    role: "user",
+    text: text || (pendingAttachment.mimeType.startsWith("video/") ? "اشرح الفيديو ده." : "اشرح الصورة دي."),
+    media: pendingAttachment ? { ...pendingAttachment } : null
+  });
+
   promptInput.value = "";
   promptInput.style.height = "auto";
+  pendingAttachment = null;
+  mediaInput.value = "";
   saveChats();
   render();
 
@@ -322,44 +509,53 @@ chatForm.addEventListener("submit", async (e) => {
   render();
 
   try {
-    const reply = await askGemini(chat.messages.slice(0, -1));
-    loadingMsg.text = reply;
+    loadingMsg.text = await askGemini(chat.messages.slice(0, -1));
   } catch (err) {
-    loadingMsg.text = `حصل خطأ في الاتصال بالـ API (${err.message}). تأكد من صحة المفتاح.`;
+    loadingMsg.text = `تعذر الاتصال (${err.message}).`;
   }
-
   saveChats();
   render();
 });
 
-newChatBtn.onclick = createNewChat;
-
+newChatBtn.onclick = () => createNewChat(true);
+incognitoBtn.onclick = () => {
+  isIncognito = !isIncognito;
+  incognitoChat = { id: "incognito", title: "محادثة مخفية", messages: [] };
+  render();
+  closeMobileSidebar();
+};
 clearAllBtn.onclick = () => {
+  if (!confirm("مسح كل المحادثات المحفوظة؟")) return;
   chats = [];
   activeChatId = null;
   saveChats();
-  createNewChat();
+  createNewChat(true);
 };
 
-apiSettingsBtn.onclick = () => {
-  const current = localStorage.getItem(API_KEY_STORAGE) || "";
-  const next = prompt("أدخل Gemini API Key (سيُحفظ محلياً في متصفحك فقط):", current);
-  if (next !== null) {
-    localStorage.setItem(API_KEY_STORAGE, next.trim());
-    localStorage.removeItem(MODEL_CACHE_KEY);
-    alert("تم حفظ المفتاح.");
-  }
+menuToggleBtn.onclick = () => sidebarEl.classList.toggle("collapsed");
+mobileMenuBtn.onclick = () => {
+  sidebarEl.classList.add("open");
+  backdropEl.classList.add("open");
+};
+backdropEl.onclick = closeMobileSidebar;
+
+settingsMenuBtn.onclick = () => {
+  proxyInput.value = localStorage.getItem(PROXY_URL_STORAGE) || "";
+  apiKeyInput.value = localStorage.getItem(API_KEY_STORAGE) || "";
+  settingsModal.classList.remove("hidden");
+};
+closeSettingsBtn.onclick = () => settingsModal.classList.add("hidden");
+resetModelCacheBtn.onclick = () => {
+  localStorage.removeItem(MODEL_CACHE_KEY);
+  alert("تم مسح كاش الموديل.");
+};
+saveSettingsBtn.onclick = () => {
+  localStorage.setItem(PROXY_URL_STORAGE, proxyInput.value.trim());
+  localStorage.setItem(API_KEY_STORAGE, apiKeyInput.value.trim());
+  localStorage.removeItem(MODEL_CACHE_KEY);
+  settingsModal.classList.add("hidden");
+  updateStatus();
 };
 
-menuBtn.onclick = () => {
-  sidebarEl.classList.toggle("open");
-  backdropEl.classList.toggle("open");
-};
-
-backdropEl.onclick = closeSidebar;
-
-if (!activeChatId) {
-  createNewChat();
-} else {
-  render();
-}
+if (!activeChatId) createNewChat(true);
+else render();
