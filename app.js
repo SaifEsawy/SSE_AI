@@ -272,6 +272,10 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+function sanitizeFileName(raw) {
+  return String(raw || "sse-ai-chat").split(/[\\/:*?"<>|]/).join("_").trim() || "sse-ai-chat";
+}
+
 function cleanForPdf(rawText) {
   return String(rawText || "")
     .replace(/```[a-zA-Z0-9_+-]*\n?/g, "")
@@ -338,7 +342,7 @@ function getPdfBlobUrl(titleText, msgs) {
 
 function downloadPdfFile(titleText, msgs) {
   const container = buildPdfElement(titleText, msgs);
-  const fileName = `${cleanForPdf(titleText \vert{}\vert{} "sse-ai-chat").replace(/[\\/:*?"<>\vert{}]+/g, "_")}.pdf`; if (typeof window.html2pdf === "function") { window.html2pdf().set({ margin: [10, 10, 10, 10], filename: fileName, image: { type: "jpeg", quality: 0.96 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" }, jsPDF: { unit: "mm", format: "a4", orientation: "portrait" } }).from(container).save(); return; } const url = getPdfBlobUrl(titleText, msgs); const win = window.open(url, "_blank"); if (win) win.onload = () => win.print(); }  function openPdfPreview(titleText, msgs) { const url = getPdfBlobUrl(titleText, msgs); const win = window.open(url, "_blank"); if (!win) alert("اسمح بفتح النوافذ المنبثقة لفتح معاينة PDF."); }  function appendPdfCardToChat(chat, titleText) { if (!chat) return; const snapshot = chat.messages.filter((m) => m.type !== "pdf").map((m) => ({ role: m.role, text: m.text \vert{}\vert{} "" })); chat.messages.push({ type: "pdf", role: "assistant", title: `${cleanForPdf(titleText || "محادثة SSE AI")}.pdf`, snapshot });
+  const fileName = `${sanitizeFileName(cleanForPdf(titleText \vert{}\vert{} "sse-ai-chat"))}.pdf`; if (typeof window.html2pdf === "function") { window.html2pdf().set({ margin: [10, 10, 10, 10], filename: fileName, image: { type: "jpeg", quality: 0.96 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" }, jsPDF: { unit: "mm", format: "a4", orientation: "portrait" } }).from(container).save(); return; } const url = getPdfBlobUrl(titleText, msgs); const win = window.open(url, "_blank"); if (win) win.onload = () => win.print(); }  function openPdfPreview(titleText, msgs) { const url = getPdfBlobUrl(titleText, msgs); const win = window.open(url, "_blank"); if (!win) alert("اسمح بفتح النوافذ المنبثقة لفتح معاينة PDF."); }  function appendPdfCardToChat(chat, titleText) { if (!chat) return; const snapshot = chat.messages.filter((m) => m.type !== "pdf").map((m) => ({ role: m.role, text: m.text \vert{}\vert{} "" })); chat.messages.push({ type: "pdf", role: "assistant", title: `${cleanForPdf(titleText || "محادثة SSE AI")}.pdf`, snapshot });
 }
 
 exportPdfBtn.onclick = () => {
@@ -360,7 +364,7 @@ exportTxtBtn.onclick = () => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${cleanForPdf(chat.title \vert{}\vert{} "sse-ai-chat").replace(/[\\/:*?"<>\vert{}]+/g, "_")}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); showToast("تم تنزيل ملف TXT"); };  function getProxyUrl() { return (localStorage.getItem(PROXY_URL_STORAGE) \vert{}\vert{} DEFAULT_PROXY_URL \vert{}\vert{} "").trim(); }  function applyLocalization() { const t = tNow(); document.documentElement.lang = t.lang; document.documentElement.dir = t.dir; document.body.classList.toggle("theme-light", uiTheme === "light"); if (newChatBtn) newChatBtn.textContent = t.newChat; if (promptInput) promptInput.placeholder = t.placeholder; if (searchInputEl) searchInputEl.placeholder = t.search; exportPdfBtn.textContent = t.exportPdf; exportTxtBtn.textContent = t.exportTxt; langBtn.textContent = t.langBtn; themeBtn.textContent = t.dark; themeBtn.className = `theme-switch-btn ${uiTheme === "dark" ? "is-dark" : ""}`;
+  a.download = `${sanitizeFileName(cleanForPdf(chat.title \vert{}\vert{} "sse-ai-chat"))}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); showToast("تم تنزيل ملف TXT"); };  function getProxyUrl() { return (localStorage.getItem(PROXY_URL_STORAGE) \vert{}\vert{} DEFAULT_PROXY_URL \vert{}\vert{} "").trim(); }  function applyLocalization() { const t = tNow(); document.documentElement.lang = t.lang; document.documentElement.dir = t.dir; document.body.classList.toggle("theme-light", uiTheme === "light"); if (newChatBtn) newChatBtn.textContent = t.newChat; if (promptInput) promptInput.placeholder = t.placeholder; if (searchInputEl) searchInputEl.placeholder = t.search; exportPdfBtn.textContent = t.exportPdf; exportTxtBtn.textContent = t.exportTxt; langBtn.textContent = t.langBtn; themeBtn.textContent = t.dark; themeBtn.className = `theme-switch-btn ${uiTheme === "dark" ? "is-dark" : ""}`;
   personaBtn.textContent = voicePersona === "aisha" ? "🎙️ Aisha" : "🎙️ Saif";
   liveBtn.textContent = isLiveMode ? t.liveStop : t.liveStart;
   liveBtn.classList.toggle("live-active", isLiveMode);
