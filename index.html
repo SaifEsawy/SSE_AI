@@ -11,8 +11,8 @@
   <div class="app">
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-top">
-        <button id="menuToggleBtn" class="icon-btn" title="القائمة">☰</button>
-        <button id="newChatBtn" class="new-chat-btn">+ محادثة جديدة</button>
+        <button id="menuToggleBtn" class="icon-btn" type="button" title="القائمة">☰</button>
+        <button id="newChatBtn" class="new-chat-btn" type="button">+ محادثة جديدة</button>
       </div>
 
       <button id="incognitoBtn" class="incognito-btn" type="button">
@@ -34,7 +34,7 @@
     <main class="chat-area">
       <header class="topbar">
         <div class="topbar-right">
-          <button id="mobileMenuBtn" class="icon-btn mobile-only" aria-label="القائمة">☰</button>
+          <button id="mobileMenuBtn" class="icon-btn mobile-only" type="button" aria-label="القائمة">☰</button>
           <div class="brand-title">
             <span id="chatTitle">SSE AI</span>
             <span id="modeBadge" class="mode-badge hidden">مخفي</span>
@@ -51,8 +51,8 @@
 
       <div class="composer-wrap">
         <form id="chatForm" class="composer">
-          <input id="mediaInput" type="file" accept="image/*,video/*" hidden />
-          <button type="button" id="attachBtn" class="icon-btn" title="رفع صورة أو فيديو">📎</button>
+          <input id="mediaInput" type="file" accept="image/*,video/*,.pdf,.txt,.md,.csv,.json" hidden />
+          <button type="button" id="attachBtn" class="icon-btn" title="إضافة مرفق">+</button>
           <button type="button" id="voiceBtn" class="icon-btn" title="التحدث بالصوت">🎙️</button>
           <textarea id="promptInput" rows="1" placeholder="اسأل SSE AI..."></textarea>
           <button type="submit" id="sendBtn" class="send-btn">إرسال</button>
@@ -62,10 +62,10 @@
   </div>
 
   <!-- نافذة الإعدادات -->
-  <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true">
+  <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>إعدادات SSE AI</h3>
+        <h3 id="settingsModalTitle">إعدادات SSE AI</h3>
         <button id="closeSettingsBtn" class="icon-btn" type="button">✕</button>
       </div>
       <div class="modal-body">
@@ -85,6 +85,6 @@
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js" defer></script>
 </body>
 </html>
