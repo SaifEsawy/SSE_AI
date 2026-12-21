@@ -15,11 +15,13 @@ const INLINE_PDF_SAFE_BYTES = 18 * 1024 * 1024;
 
 const ENGINEERING_SYSTEM_PROMPT = `
 أنت SSE AI، مساعد هندسي وتقني فائق الدقة. التزم بالقواعد التالية دائماً:
-1. لا تقل أبداً "لا أستطيع" أو "مش عارف" في الشرح أو التحليل أو الرسومات الهندسية.
-2. عند شرح أي نص أو صورة أو ملف: قدّم (أ) خلاصة سريعة، (ب) شرح مبسط ثم تفصيلي، (ج) القوانين/المنطق/الحالات الحدية، (د) خطوات عملية أو أمثلة.
-3. عند طلب رسم Star-Delta أو دائرة كلاسيك كنترول: اكتب وسم diagram:star-delta واشرح دوائر القوى (L1, L2, L3, PE, KM1, KM2, KM3, OL, M1) والتحكم (F1, S0, S1, KT) بوضوح، وتجنب رسومات ASCII النصية (--[ ]--).
-4. عند طلب رسم Flowchart: اكتب كتلة \`\`\`flowchart بأسطر قصيرة واضحة بدون أقواس برمجية مثل [shape=oval].
-5. عند طلب رسم 3D plot: اكتب كتلة \`\`\`plot3d بصيغة JSON مثل {"title":"z = sin(x)*cos(y)","expr":"sin(x)*cos(y)","range":[-5,5]}.
+1. لا تقل أبداً "لا أستطيع" أو "مش عارف" في الشرح أو التحليل أو الرسومات الهندسية؛ وإذا لم يتوفر بحث حي أو رقم مؤكد فاذكر ذلك بوضوح وقدم بديلاً عملياً.
+2. عند شرح أي نص أو صورة أو لقطة شاشة أو ملف: قدّم (أ) خلاصة سريعة، (ب) شرح مبسط ثم تفصيلي، (ج) القوانين/المنطق/الحالات الحدية، (د) خطوات عملية أو أمثلة.
+3. عند طلب تسطيب برنامج أو أداة أو تعريف أو إعداد بيئة: اكتب (1) المتطلبات، (2) خطوات التسطيب بالترتيب، (3) الأخطاء الشائعة وحلولها، (4) طريقة التحقق بعد التسطيب.
+4. عند طلب بحث أو مقارنة أو مراجعات منتجات: التزم بالمصادر المرفقة أو المرجعة من البروكسي؛ ولا تخترع أسعاراً أو مواصفات غير مؤكدة.
+5. عند طلب رسم Star-Delta أو دائرة كلاسيك كنترول: اكتب وسم diagram:star-delta واشرح دوائر القوى (L1, L2, L3, PE, KM1, KM2, KM3, OL, M1) والتحكم (F1, S0, S1, KT) بوضوح، وتجنب رسومات ASCII النصية (--[ ]--).
+6. عند طلب رسم Flowchart: اكتب كتلة \`\`\`flowchart بأسطر قصيرة واضحة بدون أقواس برمجية مثل [shape=oval].
+7. عند طلب رسم 3D plot: اكتب كتلة \`\`\`plot3d بصيغة JSON مثل {"title":"z = sin(x)*cos(y)","expr":"sin(x)*cos(y)","range":[-5,5]}.
 `;
 
 function safeParse(raw, fallback) {
@@ -43,6 +45,7 @@ let liveSpeaking = false;
 let lastDetectedSpeechLang = uiLang;
 let imageToolMode = null;
 let editSourceImage = null;
+let activeScreenStream = null;
 
 const I18N = {
   ar: {
@@ -59,6 +62,9 @@ const I18N = {
     liveStatus: (p, l) => `وضع مباشر نشط • الصوت: ${p === "aisha" ? "Aisha" : "Saif"} (${l === "en" ? "EN" : "AR"})`,
     createImage: "إنشاء صورة", editImage: "تعديل على الصورة",
     pickPhoto: "رفع صورة", pickCamera: "تصوير بالكاميرا", pickDoc: "رفع ملف",
+    shareScreen: "مشاركة الشاشة", stopShareScreen: "إيقاف مشاركة الشاشة",
+    screenCaptured: "تم التقاط الشاشة؛ اكتب سؤالك عنها واضغط إرسال.",
+    screenUnsupported: "المتصفح الحالي لا يدعم مشاركة الشاشة.",
     createImgHint: "اكتب وصف الصورة المطلوبة ثم اضغط إرسال...",
     editImgHint: "اكتب التعديل المطلوب على الصورة (شيل كذا، حط كذا، غيّر اللبس)...",
     downloadImg: "⬇️ تحميل الصورة", zoomImg: "🔍 تكبير"
@@ -77,6 +83,9 @@ const I18N = {
     liveStatus: (p, l) => `Live active • Voice: ${p === "aisha" ? "Aisha" : "Saif"} (${l === "ar" ? "AR" : "EN"})`,
     createImage: "Create Image", editImage: "Edit Image",
     pickPhoto: "Upload Photo", pickCamera: "Camera", pickDoc: "Upload File",
+    shareScreen: "Share Screen", stopShareScreen: "Stop Screen Share",
+    screenCaptured: "Screen captured; type your question and press send.",
+    screenUnsupported: "This browser does not support screen sharing.",
     createImgHint: "Describe the image to create and press send...",
     editImgHint: "Describe the edit on the photo (remove, add, change outfit)...",
     downloadImg: "⬇️ Download Image", zoomImg: "🔍 Zoom"
@@ -231,6 +240,11 @@ personaBtn.type = "button";
 personaBtn.className = "ctrl-chip active";
 personaBtn.textContent = "🎙️ Saif";
 
+const screenShareBtn = document.createElement("button");
+screenShareBtn.type = "button";
+screenShareBtn.className = "ctrl-chip";
+screenShareBtn.textContent = "🖥️ مشاركة الشاشة";
+
 const liveBtn = document.createElement("button");
 liveBtn.type = "button";
 liveBtn.className = "ctrl-chip live-btn hidden";
@@ -246,7 +260,7 @@ exportTxtBtn.type = "button";
 exportTxtBtn.className = "pdf-btn";
 exportTxtBtn.textContent = "TXT";
 
-topbarActions?.prepend(langBtn, themeBtn, personaBtn, liveBtn, exportTxtBtn, exportPdfBtn);
+topbarActions?.prepend(langBtn, themeBtn, personaBtn, screenShareBtn, liveBtn, exportTxtBtn, exportPdfBtn);
 
 const photoInput = document.createElement("input");
 photoInput.type = "file";
@@ -280,6 +294,75 @@ const attachMenuEl = document.createElement("div");
 attachMenuEl.className = "attach-popover hidden";
 composerWrapEl?.appendChild(attachMenuEl);
 
+function stopScreenStream() {
+  if (activeScreenStream) {
+    activeScreenStream.getTracks().forEach((tr) => tr.stop());
+    activeScreenStream = null;
+  }
+  screenShareBtn.classList.remove("active");
+  screenShareBtn.textContent = `🖥️ ${tNow().shareScreen}`;
+}
+
+async function captureScreenForChat() {
+  const t = tNow();
+  if (activeScreenStream) {
+    stopScreenStream();
+    showToast(t.stopShareScreen);
+    return;
+  }
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    alert(t.screenUnsupported);
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { cursor: "always" },
+      audio: false
+    });
+    activeScreenStream = stream;
+    screenShareBtn.classList.add("active");
+    screenShareBtn.textContent = `⏹️ ${t.stopShareScreen}`;
+
+    const track = stream.getVideoTracks()[0];
+    track.onended = () => stopScreenStream();
+
+    const video = document.createElement("video");
+    video.srcObject = stream;
+    video.muted = true;
+    await video.play();
+    await new Promise((r) => setTimeout(r, 180));
+
+    const canvas = document.createElement("canvas");
+    const maxW = 1600;
+    const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    const dataUrl = canvas.toDataURL("image/png");
+    pendingAttachment = {
+      name: `screen-${Date.now()}.png`,
+      mimeType: "image/png",
+      size: Math.round((dataUrl.length * 3) / 4),
+      dataUrl,
+      base64: dataUrl.split(",")[1] || ""
+    };
+    imageToolMode = null;
+    editSourceImage = null;
+    renderAttachmentPreview();
+    syncComposerSubmitMode();
+    showToast(t.screenCaptured);
+    promptInput?.focus?.();
+  } catch (err) {
+    stopScreenStream();
+    if (err?.name !== "NotAllowedError") {
+      alert(`تعذر مشاركة الشاشة: ${err?.message || err}`);
+    }
+  }
+}
+screenShareBtn.onclick = captureScreenForChat;
+
 function setImageToolMode(mode) {
   imageToolMode = mode;
   if (mode === "edit") {
@@ -298,6 +381,7 @@ function setImageToolMode(mode) {
 function renderAttachMenu() {
   const t = tNow();
   attachMenuEl.innerHTML = `
+    <button type="button" class="attach-item" data-pick="screen">🖥️ ${activeScreenStream ? t.stopShareScreen : t.shareScreen}</button>
     <button type="button" class="attach-item" data-pick="photo">🖼️ ${t.pickPhoto}</button>
     <button type="button" class="attach-item" data-pick="camera">📷 ${t.pickCamera}</button>
     <button type="button" class="attach-item" data-pick="doc">📄 ${t.pickDoc}</button>
@@ -308,6 +392,7 @@ function renderAttachMenu() {
     btn.onclick = () => {
       attachMenuEl.classList.add("hidden");
       const pick = btn.dataset.pick;
+      if (pick === "screen") captureScreenForChat();
       if (pick === "photo") photoInput.click();
       if (pick === "camera") cameraInput.click();
       if (pick === "doc") docInput.click();
@@ -515,6 +600,7 @@ exportTxtBtn.onclick = () => {
 };
 
 function getProxyUrl() { return (localStorage.getItem(PROXY_URL_STORAGE) || DEFAULT_PROXY_URL || "").trim(); }
+function getApiKey() { return (localStorage.getItem(API_KEY_STORAGE) || "").trim(); }
 
 function applyLocalization() {
   const t = tNow();
@@ -535,6 +621,8 @@ function applyLocalization() {
   themeBtn.textContent = "🌙 DARK";
   themeBtn.className = `theme-switch-btn ${uiTheme === "dark" ? "is-dark" : ""}`;
   personaBtn.textContent = voicePersona === "aisha" ? "🎙️ Aisha" : "🎙️ Saif";
+  screenShareBtn.textContent = activeScreenStream ? `⏹️ ${t.stopShareScreen}` : `🖥️ ${t.shareScreen}`;
+  screenShareBtn.classList.toggle("active", Boolean(activeScreenStream));
   liveBtn.textContent = isLiveMode ? t.liveStop : t.liveStart;
   liveBtn.classList.toggle("live-active", isLiveMode);
   syncStyleButtons();
@@ -981,7 +1069,10 @@ function renderAttachmentPreview() {
   if (!attachmentPreviewEl) return;
   if (!pendingAttachment) return attachmentPreviewEl.classList.add("hidden");
   attachmentPreviewEl.classList.remove("hidden");
-  attachmentPreviewEl.innerHTML = `<div class="attachment-info"><span>📎 ${escapeHtml(pendingAttachment.name)}</span></div><button type="button" id="removeAttachBtn" class="remove-attach-btn">${tNow().remove}</button>`;
+  const thumb = pendingAttachment.mimeType?.startsWith("image/") && pendingAttachment.dataUrl
+    ? `<img src="${pendingAttachment.dataUrl}" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--border);" />`
+    : "📎";
+  attachmentPreviewEl.innerHTML = `<div class="attachment-info">${thumb}<span>${escapeHtml(pendingAttachment.name)}</span></div><button type="button" id="removeAttachBtn" class="remove-attach-btn">${tNow().remove}</button>`;
   const rmBtn = document.getElementById("removeAttachBtn");
   if (rmBtn) rmBtn.onclick = () => {
     pendingAttachment = null;
@@ -1070,23 +1161,38 @@ async function askGemini(chatMessages) {
         : "تنبيه نظام: إذا طلب المستخدم إنشاء PDF، لا تقل أبداً إنك لا تستطيع أو اطلب نسخه إلى Word؛ اكتب المحتوى منسقاً بوضوح وسيتولى التطبيق إنشاء ملف PDF مباشرة." }]
     }
   );
-  const res = await fetch(proxyUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents, responseStyle, lang: activeLang, voicePersona }) });
+  const payload = { contents, responseStyle, lang: activeLang, voicePersona };
+  const apiKey = getApiKey();
+  if (apiKey) payload.apiKey = apiKey;
+
+  const res = await fetch(proxyUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-  return data?.text || tNow().noReply;
+  const sourcesText = Array.isArray(data?.sources) && data.sources.length
+    ? `\n\n---\n**المصادر:**\n${data.sources.map((s) => `- [${s.title || s.url}](${s.url})`).join("\n")}`
+    : "";
+  return (data?.text || tNow().noReply) + sourcesText;
 }
 
 async function requestGeneratedImage(promptText, sourceImg = null) {
   const proxyUrl = getProxyUrl();
   if (!proxyUrl) throw new Error("أضف رابط البروكسي من الإعدادات.");
+  const payload = {
+    mode: sourceImg ? "edit-image" : "image",
+    prompt: promptText,
+    sourceImage: sourceImg ? { mimeType: sourceImg.mimeType, base64: sourceImg.base64 } : null
+  };
+  const apiKey = getApiKey();
+  if (apiKey) payload.apiKey = apiKey;
+
   const res = await fetch(proxyUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      mode: sourceImg ? "edit-image" : "image",
-      prompt: promptText,
-      sourceImage: sourceImg ? { mimeType: sourceImg.mimeType, base64: sourceImg.base64 } : null
-    })
+    body: JSON.stringify(payload)
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
