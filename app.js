@@ -403,6 +403,8 @@ function sanitizeFileName(raw) {
 function cleanForPdf(rawText) {
   return String(rawText || "")
     .replace(/diagram:star-delta/gi, "")
+    .replace(/\$\$/g, "")
+    .replace(/\\rightarrow/g, " → ")
     .split("```").join("")
     .replace(/^#{1,6}\s*/gm, "")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
@@ -592,6 +594,8 @@ function formatInline(text) {
 function renderMarkdown(rawText) {
   const normalized = String(rawText || "")
     .replace(/diagram:star-delta/gi, "")
+    .replace(/\$\$/g, "")
+    .replace(/\\rightarrow/g, " → ")
     .split("\r\n").join("\n");
   const codeBlocks = [];
   const placeholderText = normalized.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
@@ -625,43 +629,55 @@ function renderMarkdown(rawText) {
 
 function buildStarDeltaSchematicSvg() {
   return `
-    <svg viewBox="0 0 1120 640" width="100%" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)" style="background:#081224;border-radius:12px;">
-      <text x="220" y="38" fill="#cbd5e1" font-size="15" font-family="Tahoma,sans-serif">3/N/PE ~ 50 Hz 400/230 V</text>
-      <text x="72" y="70" fill="#22c55e" font-size="14" font-weight="700">PE</text>
-      <text x="150" y="70" fill="#f97316" font-size="14" font-weight="700">L1</text>
-      <text x="225" y="70" fill="#facc15" font-size="14" font-weight="700">L2</text>
-      <text x="300" y="70" fill="#a855f7" font-size="14" font-weight="700">L3</text>
-      <text x="375" y="70" fill="#e2e8f0" font-size="14" font-weight="700">N</text>
-      <line x1="80" y1="84" x2="80" y2="480" stroke="#22c55e" stroke-width="2.5" stroke-dasharray="7,5"/>
-      <line x1="158" y1="84" x2="158" y2="245" stroke="#f97316" stroke-width="3"/>
-      <line x1="233" y1="84" x2="233" y2="245" stroke="#facc15" stroke-width="3"/>
-      <line x1="308" y1="84" x2="308" y2="245" stroke="#a855f7" stroke-width="3"/>
-      <text x="26" y="155" fill="#38bdf8" font-size="15" font-weight="700">Q1</text>
-      <path d="M158 130 L178 165 M233 130 L253 165 M308 130 L328 165" stroke="#e2e8f0" stroke-width="3"/>
-      <text x="26" y="255" fill="#38bdf8" font-size="15" font-weight="700">KM1</text>
-      <path d="M158 238 L182 278 M233 238 L257 278 M308 238 L332 278" stroke="#e2e8f0" stroke-width="3"/>
-      <text x="455" y="255" fill="#38bdf8" font-size="15" font-weight="700">KM3</text>
-      <path d="M385 238 L408 278 M422 238 L445 278 M459 238 L482 278" stroke="#e2e8f0" stroke-width="2.6" stroke-dasharray="5,3"/>
-      <text x="26" y="338" fill="#38bdf8" font-size="15" font-weight="700">OL</text>
-      <rect x="146" y="314" width="24" height="40" fill="none" stroke="#cbd5e1" stroke-width="2.4"/>
-      <rect x="221" y="314" width="24" height="40" fill="none" stroke="#cbd5e1" stroke-width="2.4"/>
-      <rect x="296" y="314" width="24" height="40" fill="none" stroke="#cbd5e1" stroke-width="2.4"/>
-      <text x="26" y="432" fill="#38bdf8" font-size="15" font-weight="700">M1</text>
-      <rect x="128" y="380" width="215" height="106" rx="8" fill="none" stroke="#64748b" stroke-width="2" stroke-dasharray="6,5"/>
-      <path d="M158 398 C170 410 146 422 158 434 C170 446 146 458 158 470" fill="none" stroke="#f97316" stroke-width="3"/>
-      <path d="M233 398 C245 410 221 422 233 434 C245 446 221 458 233 470" fill="none" stroke="#facc15" stroke-width="3"/>
-      <path d="M308 398 C320 410 296 422 308 434 C320 446 296 458 308 470" fill="none" stroke="#a855f7" stroke-width="3"/>
-      <text x="26" y="555" fill="#38bdf8" font-size="15" font-weight="700">KM2</text>
-      <line x1="158" y1="520" x2="308" y2="520" stroke="#38bdf8" stroke-width="2.6"/>
-      <circle cx="675" cy="56" r="6" fill="#38bdf8"/>
-      <text x="690" y="61" fill="#e2e8f0" font-size="14">L1 230 V AC (L1-N)</text>
-      <line x1="675" y1="62" x2="675" y2="315" stroke="#38bdf8" stroke-width="3"/>
-      <line x1="630" y1="315" x2="1055" y2="315" stroke="#38bdf8" stroke-width="2.6"/>
-      <rect x="645" y="455" width="60" height="44" fill="#0f172a" stroke="#e2e8f0" stroke-width="2.4"/><text x="675" y="483" text-anchor="middle" fill="#e2e8f0" font-size="14">KM1</text>
-      <rect x="770" y="455" width="60" height="44" fill="#0f172a" stroke="#e2e8f0" stroke-width="2.4"/><text x="800" y="483" text-anchor="middle" fill="#facc15" font-size="14">KT</text>
-      <rect x="895" y="455" width="60" height="44" fill="#0f172a" stroke="#e2e8f0" stroke-width="2.4"/><text x="925" y="483" text-anchor="middle" fill="#38bdf8" font-size="14">KM2</text>
-      <rect x="1020" y="455" width="60" height="44" fill="#0f172a" stroke="#e2e8f0" stroke-width="2.4"/><text x="1050" y="483" text-anchor="middle" fill="#22c55e" font-size="14">KM3</text>
-      <line x1="630" y1="528" x2="1055" y2="528" stroke="#94a3b8" stroke-width="2.4"/>
+    <svg viewBox="-40 -20 1220 720" width="100%" height="auto" preserveAspectRatio="xMidYMid meet" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)" style="display:block;background:#081224;border-radius:12px;">
+      <text x="120" y="26" fill="#cbd5e1" font-size="16" font-family="Tahoma,sans-serif">3/N/PE ~ 50 Hz 400/230 V</text>
+      <text x="68" y="64" fill="#22c55e" font-size="15" font-weight="700">PE</text>
+      <text x="152" y="64" fill="#f97316" font-size="15" font-weight="700">L1</text>
+      <text x="232" y="64" fill="#facc15" font-size="15" font-weight="700">L2</text>
+      <text x="312" y="64" fill="#a855f7" font-size="15" font-weight="700">L3</text>
+      <text x="392" y="64" fill="#e2e8f0" font-size="15" font-weight="700">N</text>
+      <line x1="78" y1="80" x2="78" y2="620" stroke="#22c55e" stroke-width="2.5" stroke-dasharray="7,5"/>
+      <line x1="160" y1="80" x2="160" y2="255" stroke="#f97316" stroke-width="3"/>
+      <line x1="240" y1="80" x2="240" y2="255" stroke="#facc15" stroke-width="3"/>
+      <line x1="320" y1="80" x2="320" y2="255" stroke="#a855f7" stroke-width="3"/>
+      <text x="18" y="155" fill="#38bdf8" font-size="15" font-weight="700">Q1</text>
+      <path d="M160 130 L182 168 M240 130 L262 168 M320 130 L342 168" stroke="#e2e8f0" stroke-width="3"/>
+      <text x="18" y="262" fill="#38bdf8" font-size="15" font-weight="700">KM1</text>
+      <path d="M160 242 L185 284 M240 242 L265 284 M320 242 L345 284" stroke="#e2e8f0" stroke-width="3"/>
+      <text x="455" y="262" fill="#38bdf8" font-size="15" font-weight="700">KM3</text>
+      <path d="M392 242 L416 284 M432 242 L456 284 M472 242 L496 284" stroke="#e2e8f0" stroke-width="2.6" stroke-dasharray="5,3"/>
+      <text x="18" y="346" fill="#38bdf8" font-size="15" font-weight="700">OL</text>
+      <rect x="148" y="322" width="24" height="42" fill="none" stroke="#cbd5e1" stroke-width="2.4"/>
+      <rect x="228" y="322" width="24" height="42" fill="none" stroke="#cbd5e1" stroke-width="2.4"/>
+      <rect x="308" y="322" width="24" height="42" fill="none" stroke="#cbd5e1" stroke-width="2.4"/>
+      <text x="18" y="445" fill="#38bdf8" font-size="15" font-weight="700">M1</text>
+      <rect x="130" y="392" width="225" height="110" rx="8" fill="none" stroke="#64748b" stroke-width="2" stroke-dasharray="6,5"/>
+      <path d="M160 410 C172 422 148 434 160 446 C172 458 148 470 160 482" fill="none" stroke="#f97316" stroke-width="3"/>
+      <path d="M240 410 C252 422 228 434 240 446 C252 458 228 470 240 482" fill="none" stroke="#facc15" stroke-width="3"/>
+      <path d="M320 410 C332 422 308 434 320 446 C332 458 308 470 320 482" fill="none" stroke="#a855f7" stroke-width="3"/>
+      <text x="18" y="585" fill="#38bdf8" font-size="15" font-weight="700">KM2</text>
+      <line x1="160" y1="540" x2="320" y2="540" stroke="#38bdf8" stroke-width="2.8"/>
+      <line x1="160" y1="540" x2="160" y2="585" stroke="#38bdf8" stroke-width="2.5"/>
+      <line x1="240" y1="540" x2="240" y2="585" stroke="#38bdf8" stroke-width="2.5"/>
+      <line x1="320" y1="540" x2="320" y2="585" stroke="#38bdf8" stroke-width="2.5"/>
+      <circle cx="640" cy="56" r="6" fill="#38bdf8"/>
+      <text x="658" y="62" fill="#e2e8f0" font-size="15">L1 230 V AC (L1-N)</text>
+      <line x1="640" y1="64" x2="640" y2="320" stroke="#38bdf8" stroke-width="3"/>
+      <line x1="595" y1="320" x2="1080" y2="320" stroke="#38bdf8" stroke-width="2.6"/>
+      <line x1="640" y1="320" x2="640" y2="475" stroke="#38bdf8" stroke-width="2.4"/>
+      <line x1="775" y1="320" x2="775" y2="475" stroke="#38bdf8" stroke-width="2.4"/>
+      <line x1="910" y1="320" x2="910" y2="475" stroke="#38bdf8" stroke-width="2.4"/>
+      <line x1="1045" y1="320" x2="1045" y2="475" stroke="#38bdf8" stroke-width="2.4"/>
+      <rect x="610" y="475" width="60" height="46" rx="4" fill="#0f172a" stroke="#e2e8f0" stroke-width="2.4"/>
+      <text x="640" y="504" text-anchor="middle" fill="#e2e8f0" font-size="14" font-weight="700">KM1</text>
+      <rect x="745" y="475" width="60" height="46" rx="4" fill="#0f172a" stroke="#e2e8f0" stroke-width="2.4"/>
+      <text x="775" y="504" text-anchor="middle" fill="#facc15" font-size="14" font-weight="700">KT</text>
+      <rect x="880" y="475" width="60" height="46" rx="4" fill="#0f172a" stroke="#e2e8f0" stroke-width="2.4"/>
+      <text x="910" y="504" text-anchor="middle" fill="#38bdf8" font-size="14" font-weight="700">KM2</text>
+      <rect x="1015" y="475" width="60" height="46" rx="4" fill="#0f172a" stroke="#e2e8f0" stroke-width="2.4"/>
+      <text x="1045" y="504" text-anchor="middle" fill="#22c55e" font-size="14" font-weight="700">KM3</text>
+      <line x1="595" y1="560" x2="1080" y2="560" stroke="#94a3b8" stroke-width="2.6"/>
+      <text x="610" y="588" fill="#94a3b8" font-size="14">N (Neutral)</text>
     </svg>
   `;
 }
