@@ -326,20 +326,20 @@ function buildPdfElement(titleText, msgs) {
 
 function getPdfBlobUrl(titleText, msgs) {
   const container = buildPdfElement(titleText, msgs);
-  const html = `
-    <html dir="${tNow().dir}" lang="${tNow().lang}">
-      <head>
-        <meta charset="utf-8" />
-        <title>${escapeHtml(cleanForPdf(titleText || "SSE AI PDF"))}</title>
-        <style>
-          body { margin: 0; background: #f1f5f9; font-family: Tahoma, Arial, sans-serif; }
-          .sheet { max-width: 820px; margin: 20px auto; background: #fff; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.08); }
-          @media print { body { background: #fff; } .sheet { box-shadow: none; margin: 0; max-width: none; } }
-        </style>
-      </head>
-      <body><div class="sheet">${container.outerHTML}</div></body>
-    </html>
-  `;
+  const safeTitle = escapeHtml(cleanForPdf(titleText || "SSE AI PDF"));
+  const dir = tNow().dir;
+  const lang = tNow().lang;
+
+  const html =
+    '<!DOCTYPE html><html dir="' + dir + '" lang="' + lang + '"><head>' +
+    '<meta charset="utf-8" />' +
+    '<title>' + safeTitle + '</title>' +
+    '<style>' +
+    'body{margin:0;background:#f1f5f9;font-family:Tahoma,Arial,sans-serif;}' +
+    '.sheet{max-width:820px;margin:20px auto;background:#fff;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.08);}' +
+    '@media print{body{background:#fff;}.sheet{box-shadow:none;margin:0;max-width:none;}}' +
+    '</style></head><body><div class="sheet">' + container.outerHTML + '</div></body></html>';
+
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   return URL.createObjectURL(blob);
 }
