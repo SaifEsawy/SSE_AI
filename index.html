@@ -8,7 +8,7 @@
 </head>
 <body>
   <div class="app">
-    <aside class="sidebar">
+    <aside id="sidebar" class="sidebar">
       <div class="brand">
         <h1>SSE AI</h1>
         <span>مساعد شخصي للمذاكرة والشرح</span>
@@ -18,16 +18,21 @@
       <button id="clearAllBtn" class="clear-btn">مسح كل السجل</button>
     </aside>
 
+    <div id="sidebarBackdrop" class="backdrop"></div>
+
     <main class="chat-area">
       <header class="topbar">
-        <span id="chatTitle">محادثة جديدة</span>
+        <div class="topbar-right">
+          <button id="menuBtn" class="ghost-btn menu-btn" aria-label="القائمة">☰</button>
+          <span id="chatTitle">محادثة جديدة</span>
+        </div>
         <button id="apiSettingsBtn" class="ghost-btn">إعداد API Key</button>
       </header>
 
       <div id="messages" class="messages"></div>
 
       <form id="chatForm" class="composer">
-        <textarea id="promptInput" rows="1" placeholder="اسأل SSE AI في أي سؤال، مذاكرة، أو شرح..." required></textarea>
+        <textarea id="promptInput" rows="1" placeholder="اسأل SSE AI في C++، Python، MATLAB، أو أي شرح..." required></textarea>
         <button type="submit" id="sendBtn">إرسال</button>
       </form>
     </main>

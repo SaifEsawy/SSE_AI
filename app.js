@@ -13,9 +13,111 @@ const promptInput = document.getElementById("promptInput");
 const newChatBtn = document.getElementById("newChatBtn");
 const clearAllBtn = document.getElementById("clearAllBtn");
 const apiSettingsBtn = document.getElementById("apiSettingsBtn");
+const menuBtn = document.getElementById("menuBtn");
+const sidebarEl = document.getElementById("sidebar");
+const backdropEl = document.getElementById("sidebarBackdrop");
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatInline(text) {
+  const parts = text.split(/(`[^`\n]+`)/g);
+  return parts
+    .map((part) => {
+      if (part.startsWith("`") && part.endsWith("`")) {
+        return `<code class="inline-code">${escapeHtml(part.slice(1, -1))}</code>`;
+      }
+      return escapeHtml(part).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    })
+    .join("");
+}
+
+function renderMarkdown(rawText) {
+  const normalized = String(rawText || "").replace(/\r\n/g, "\n");
+  const codeBlocks = [];
+
+  const withPlaceholders = normalized.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+    const idx = codeBlocks.length;
+    codeBlocks.push({
+      lang: (lang || "code").trim(),
+      code: code.replace(/\n$/, "")
+    });
+    return `@@CODEBLOCK_${idx}@@`;
+  });
+
+  const lines = withPlaceholders.split("\n");
+  let html = "";
+  let inList = false;
+
+  const closeList = () => {
+    if (inList) {
+      html += "</ul>";
+      inList = false;
+    }
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const blockMatch = trimmed.match(/^@@CODEBLOCK_(\d+)@@$/);
+
+    if (blockMatch) {
+      closeList();
+      const blk = codeBlocks[Number(blockMatch[1])];
+      html += `
+        <div class="code-block">
+          <div class="code-header">
+            <span>${escapeHtml(blk.lang)}</span>
+            <button type="button" class="copy-code-btn" data-copy-idx="${blockMatch[1]}">نسخ</button>
+          </div>
+          <pre><code>${escapeHtml(blk.code)}</code></pre>
+        </div>
+      `;
+      continue;
+    }
+
+    if (!trimmed) {
+      closeList();
+      continue;
+    }
+
+    const headingMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
+    if (headingMatch) {
+      closeList();
+      const level = headingMatch[1].length;
+      html += `<div class="md-h" style="font-size:${level === 1 ? "1.12rem" : level === 2 ? "1.03rem" : "0.96rem"}">${formatInline(headingMatch[2])}</div>`;
+      continue;
+    }
+
+    const listMatch = trimmed.match(/^[-*]\s+(.*)$/);
+    if (listMatch) {
+      if (!inList) {
+        html += '<ul class="md-list">';
+        inList = true;
+      }
+      html += `<li>${formatInline(listMatch[1])}</li>`;
+      continue;
+    }
+
+    closeList();
+    html += `<p class="md-p">${formatInline(line)}</p>`;
+  }
+
+  closeList();
+  return { html, codeBlocks };
+}
 
 function saveChats() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
+}
+
+function closeSidebar() {
+  sidebarEl.classList.remove("open");
+  backdropEl.classList.remove("open");
 }
 
 function createNewChat() {
@@ -34,6 +136,7 @@ function createNewChat() {
   activeChatId = id;
   saveChats();
   render();
+  closeSidebar();
 }
 
 function getActiveChat() {
@@ -49,6 +152,7 @@ function renderHistory() {
     div.onclick = () => {
       activeChatId = chat.id;
       render();
+      closeSidebar();
     };
     historyListEl.appendChild(div);
   });
@@ -63,7 +167,28 @@ function renderMessages() {
   chat.messages.forEach((m) => {
     const div = document.createElement("div");
     div.className = `msg ${m.role}`;
-    div.textContent = m.text;
+
+    if (m.role === "assistant") {
+      const { html, codeBlocks } = renderMarkdown(m.text);
+      div.innerHTML = html;
+      div.querySelectorAll(".copy-code-btn").forEach((btn) => {
+        btn.onclick = async () => {
+          const idx = Number(btn.getAttribute("data-copy-idx"));
+          const code = codeBlocks[idx]?.code || "";
+          try {
+            await navigator.clipboard.writeText(code);
+            const prev = btn.textContent;
+            btn.textContent = "تم النسخ";
+            setTimeout(() => (btn.textContent = prev), 1400);
+          } catch {
+            btn.textContent = "تعذر النسخ";
+          }
+        };
+      });
+    } else {
+      div.textContent = m.text;
+    }
+
     messagesEl.appendChild(div);
   });
   messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -162,6 +287,18 @@ async function askGemini(chatMessages) {
   }
 }
 
+promptInput.addEventListener("input", () => {
+  promptInput.style.height = "auto";
+  promptInput.style.height = `${Math.min(promptInput.scrollHeight, 150)}px`;
+});
+
+promptInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    chatForm.requestSubmit();
+  }
+});
+
 chatForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = promptInput.value.trim();
@@ -176,6 +313,7 @@ chatForm.addEventListener("submit", async (e) => {
 
   chat.messages.push({ role: "user", text });
   promptInput.value = "";
+  promptInput.style.height = "auto";
   saveChats();
   render();
 
@@ -212,6 +350,13 @@ apiSettingsBtn.onclick = () => {
     alert("تم حفظ المفتاح.");
   }
 };
+
+menuBtn.onclick = () => {
+  sidebarEl.classList.toggle("open");
+  backdropEl.classList.toggle("open");
+};
+
+backdropEl.onclick = closeSidebar;
 
 if (!activeChatId) {
   createNewChat();
