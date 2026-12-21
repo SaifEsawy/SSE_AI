@@ -57,7 +57,7 @@ const I18N = {
     wordsChars: (w, c) => `${w} كلمة • ${c} حرف`,
     liveStart: "🔴 لايف", liveStop: "⏹️ إيقاف اللايف", stopBtn: "إيقاف",
     liveStatus: (p, l) => `وضع مباشر نشط • الصوت: ${p === "aisha" ? "Aisha" : "Saif"} (${l === "en" ? "EN" : "AR"})`,
-    createImage: "إنشاء صورة", editImage: "تعديل صورة",
+    createImage: "إنشاء صورة", editImage: "تعديل على الصورة",
     pickPhoto: "رفع صورة", pickCamera: "تصوير بالكاميرا", pickDoc: "رفع ملف",
     createImgHint: "اكتب وصف الصورة المطلوبة ثم اضغط إرسال...",
     editImgHint: "اكتب التعديل المطلوب على الصورة (شيل كذا، حط كذا، غيّر اللبس)...",
@@ -237,28 +237,6 @@ const attachMenuEl = document.createElement("div");
 attachMenuEl.className = "attach-popover hidden";
 composerWrapEl?.appendChild(attachMenuEl);
 
-function renderAttachMenu() {
-  const t = tNow();
-  attachMenuEl.innerHTML = `
-    <button type="button" class="attach-item" data-pick="create-img">🎨 ${t.createImage}</button>
-    <button type="button" class="attach-item" data-pick="edit-img">✂️ ${t.editImage}</button>
-    <button type="button" class="attach-item" data-pick="photo">🖼️ ${t.pickPhoto}</button>
-    <button type="button" class="attach-item" data-pick="camera">📷 ${t.pickCamera}</button>
-    <button type="button" class="attach-item" data-pick="doc">📄 ${t.pickDoc}</button>
-  `;
-  attachMenuEl.querySelectorAll(".attach-item").forEach((btn) => {
-    btn.onclick = () => {
-      attachMenuEl.classList.add("hidden");
-      const pick = btn.dataset.pick;
-      if (pick === "create-img") setImageToolMode("create");
-      if (pick === "edit-img") setImageToolMode("edit");
-      if (pick === "photo") photoInput.click();
-      if (pick === "camera") cameraInput.click();
-      if (pick === "doc") docInput.click();
-    };
-  });
-}
-
 function setImageToolMode(mode) {
   imageToolMode = mode;
   if (mode === "edit") {
@@ -272,6 +250,28 @@ function setImageToolMode(mode) {
     editSourceImage = null;
     if (promptInput) promptInput.placeholder = tNow().placeholder;
   }
+}
+
+function renderAttachMenu() {
+  const t = tNow();
+  attachMenuEl.innerHTML = `
+    <button type="button" class="attach-item" data-pick="photo">🖼️ ${t.pickPhoto}</button>
+    <button type="button" class="attach-item" data-pick="camera">📷 ${t.pickCamera}</button>
+    <button type="button" class="attach-item" data-pick="doc">📄 ${t.pickDoc}</button>
+    <button type="button" class="attach-item" data-pick="edit-img">✂️ ${t.editImage}</button>
+    <button type="button" class="attach-item" data-pick="create-img">🎨 ${t.createImage}</button>
+  `;
+  attachMenuEl.querySelectorAll(".attach-item").forEach((btn) => {
+    btn.onclick = () => {
+      attachMenuEl.classList.add("hidden");
+      const pick = btn.dataset.pick;
+      if (pick === "photo") photoInput.click();
+      if (pick === "camera") cameraInput.click();
+      if (pick === "doc") docInput.click();
+      if (pick === "edit-img") setImageToolMode("edit");
+      if (pick === "create-img") setImageToolMode("create");
+    };
+  });
 }
 
 editImageInput.onchange = () => {
@@ -406,7 +406,8 @@ function getPdfBlobUrl(titleText, msgs) {
   const dir = tNow().dir;
   const lang = tNow().lang;
   const html =
-    '<!DOCTYPE html><html dir="' + dir + '" lang="' + lang + '"><head><meta charset="utf-8" /><title>' + safeTitle + '</title>' +
+    '<!DOCTYPE html><html dir="' + dir + '" lang="' + lang + '"><head>' +
+    '<meta charset="utf-8" /><title>' + safeTitle + '</title>' +
     '<style>body{margin:0;background:#f1f5f9;font-family:Tahoma,Arial,sans-serif;}.sheet{max-width:820px;margin:20px auto;background:#fff;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.08);}@media print{body{background:#fff;}.sheet{box-shadow:none;margin:0;max-width:none;}}</style></head>' +
     '<body><div class="sheet">' + container.outerHTML + '</div></body></html>';
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
@@ -621,8 +622,7 @@ function buildStarDeltaSchematicSvg() {
 
 function extractAndRenderVisualBlocks(container, rawText) {
   const text = String(rawText || "");
-  const starDeltaMatch = text.toLowerCase().includes("diagram:star-delta");
-  if (starDeltaMatch) {
+  if (text.toLowerCase().includes("diagram:star-delta")) {
     const card = document.createElement("div");
     card.className = "visual-card";
     card.innerHTML = `<div class="visual-title">⚡ Star-Delta Power & Control Schematic</div>${buildStarDeltaSchematicSvg()}`;
@@ -683,11 +683,7 @@ function renderWelcome() {
   if (!messagesEl) return;
   const card = document.createElement("div");
   card.className = "welcome-card";
-  card.innerHTML = `<h2>SSE AI</h2><p style="color:var(--muted)">اختر الأسلوب بالأعلى، اضغط + لإنشاء صورة أو تعديل صورة أو إرفاق ملف.</p>
-    <div class="chips"><button type="button" class="chip" data-q="اعمل لي صورة واحد واقف وواحد قاعد على كنبة وقدامه لابتوب">إنشاء صورة</button><button type="button" class="chip" data-q="من هو مروان سري">مروان سري</button></div>`;
-  card.querySelectorAll(".chip").forEach((chip) => {
-    chip.onclick = () => { if (!isSending && promptInput) { promptInput.value = chip.dataset.q; chatForm?.requestSubmit(); } };
-  });
+  card.innerHTML = `<h2>SSE AI</h2>`;
   messagesEl.appendChild(card);
 }
 
@@ -1082,27 +1078,6 @@ if (voiceBtn) {
     else { recognition.lang = uiLang === "en" ? "en-US" : "ar-EG"; try { recognition.start(); } catch {} }
   };
 }
-
-const quickPromptsEl = document.createElement("div");
-quickPromptsEl.className = "quick-prompts";
-[
-  { label: "لخّص", prefix: "لخّص الكلام ده في نقاط واضحة:\n" },
-  { label: "صحّح الكود", prefix: "راجع الكود ده وصحّح أي أخطاء مع الشرح:\n" },
-  { label: "حوّل لجدول", prefix: "رتّب المعلومات دي في جدول منظم:\n" },
-  { label: "اشرح ببساطة", prefix: "اشرح ده بأسلوب بسيط ومباشر:\n" }
-].forEach((act) => {
-  const b = document.createElement("button");
-  b.type = "button"; b.className = "quick-prompt-btn"; b.textContent = act.label;
-  b.onclick = () => {
-    if (!promptInput) return;
-    const cur = promptInput.value.trim();
-    promptInput.value = cur ? `${act.prefix}${cur}` : act.prefix;
-    promptInput.dispatchEvent(new Event("input"));
-    promptInput.focus();
-  };
-  quickPromptsEl.appendChild(b);
-});
-composerWrapEl?.insertBefore(quickPromptsEl, chatForm);
 
 const composerMetaEl = document.createElement("div");
 composerMetaEl.className = "composer-meta";
