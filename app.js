@@ -8,7 +8,7 @@ const DEFAULT_PROXY_URL = "https://sse-ai-proxy.saifesawy58.workers.dev";
 const MAX_MEDIA_BYTES = 15 * 1024 * 1024;
 
 let chats = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-let activeChatId = chats[0]?.id || null;
+let activeChatId = null;
 let isIncognito = false;
 let incognitoChat = null;
 let pendingAttachment = null;
@@ -73,7 +73,8 @@ function setComposerBusy(busy) {
 function saveChats() {
   if (isIncognito) return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
+    const nonEmptyChats = chats.filter((c) => Array.isArray(c.messages) && c.messages.length > 0);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(nonEmptyChats));
   } catch {
     // تجاهل فشل التخزين لو الوسائط كبيرة
   }
@@ -94,7 +95,7 @@ function getActiveChat() {
   return chats.find((c) => c.id === activeChatId) || null;
 }
 
-function createNewChat(forceNormal = true) {
+function createNewChat(forceNormal = true, shouldSave = true) {
   if (forceNormal) isIncognito = false;
   const chat = {
     id: Date.now().toString(),
@@ -103,7 +104,7 @@ function createNewChat(forceNormal = true) {
   };
   chats.unshift(chat);
   activeChatId = chat.id;
-  saveChats();
+  if (shouldSave) saveChats();
   render();
   closeMobileSidebar();
 }
@@ -191,57 +192,59 @@ function renderMarkdown(rawText) {
 
 function renderHistory() {
   historyListEl.innerHTML = "";
-  chats.forEach((chat) => {
-    const row = document.createElement("div");
-    row.className = `history-row ${!isIncognito && chat.id === activeChatId ? "active" : ""}`;
+  chats
+    .filter((chat) => chat.id === activeChatId || (Array.isArray(chat.messages) && chat.messages.length > 0))
+    .forEach((chat) => {
+      const row = document.createElement("div");
+      row.className = `history-row ${!isIncognito && chat.id === activeChatId ? "active" : ""}`;
 
-    const title = document.createElement("span");
-    title.className = "history-title";
-    title.textContent = chat.title;
-    title.onclick = () => {
-      isIncognito = false;
-      activeChatId = chat.id;
-      render();
-      closeMobileSidebar();
-    };
+      const title = document.createElement("span");
+      title.className = "history-title";
+      title.textContent = chat.title;
+      title.onclick = () => {
+        isIncognito = false;
+        activeChatId = chat.id;
+        render();
+        closeMobileSidebar();
+      };
 
-    const actions = document.createElement("div");
-    actions.className = "history-actions";
+      const actions = document.createElement("div");
+      actions.className = "history-actions";
 
-    const renameBtn = document.createElement("button");
-    renameBtn.type = "button";
-    renameBtn.className = "mini-btn";
-    renameBtn.title = "إعادة تسمية";
-    renameBtn.textContent = "✏️";
-    renameBtn.onclick = (e) => {
-      e.stopPropagation();
-      const next = prompt("اسم المحادثة الجديد:", chat.title);
-      if (next && next.trim()) {
-        chat.title = next.trim();
+      const renameBtn = document.createElement("button");
+      renameBtn.type = "button";
+      renameBtn.className = "mini-btn";
+      renameBtn.title = "إعادة تسمية";
+      renameBtn.textContent = "✏️";
+      renameBtn.onclick = (e) => {
+        e.stopPropagation();
+        const next = prompt("اسم المحادثة الجديد:", chat.title);
+        if (next && next.trim()) {
+          chat.title = next.trim();
+          saveChats();
+          renderHistory();
+          if (!isIncognito && chat.id === activeChatId) chatTitleEl.textContent = chat.title;
+        }
+      };
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "mini-btn";
+      delBtn.title = "حذف المحادثة";
+      delBtn.textContent = "🗑️";
+      delBtn.onclick = (e) => {
+        e.stopPropagation();
+        chats = chats.filter((c) => c.id !== chat.id);
+        if (activeChatId === chat.id) activeChatId = null;
         saveChats();
-        renderHistory();
-        if (!isIncognito && chat.id === activeChatId) chatTitleEl.textContent = chat.title;
-      }
-    };
+        if (!activeChatId && !isIncognito) createNewChat(true, false);
+        else render();
+      };
 
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "mini-btn";
-    delBtn.title = "حذف المحادثة";
-    delBtn.textContent = "🗑️";
-    delBtn.onclick = (e) => {
-      e.stopPropagation();
-      chats = chats.filter((c) => c.id !== chat.id);
-      if (activeChatId === chat.id) activeChatId = chats[0]?.id || null;
-      saveChats();
-      if (!activeChatId && !isIncognito) createNewChat(true);
-      else render();
-    };
-
-    actions.append(renameBtn, delBtn);
-    row.append(title, actions);
-    historyListEl.appendChild(row);
-  });
+      actions.append(renameBtn, delBtn);
+      row.append(title, actions);
+      historyListEl.appendChild(row);
+    });
 }
 
 function renderWelcome() {
@@ -537,7 +540,7 @@ chatForm.addEventListener("submit", async (e) => {
   render();
 });
 
-newChatBtn.onclick = () => createNewChat(true);
+newChatBtn.onclick = () => createNewChat(true, false);
 incognitoBtn.onclick = () => {
   isIncognito = !isIncognito;
   incognitoChat = { id: "incognito", title: "محادثة مخفية", messages: [] };
@@ -549,7 +552,7 @@ clearAllBtn.onclick = () => {
   chats = [];
   activeChatId = null;
   saveChats();
-  createNewChat(true);
+  createNewChat(true, false);
 };
 
 menuToggleBtn.onclick = () => sidebarEl.classList.toggle("collapsed");
@@ -577,5 +580,4 @@ saveSettingsBtn.onclick = () => {
   updateStatus();
 };
 
-if (!activeChatId) createNewChat(true);
-else render();
+createNewChat(true, false);
